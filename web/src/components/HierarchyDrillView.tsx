@@ -1,5 +1,13 @@
 import type { DragEvent, ReactNode } from 'react';
-import type { AnyStatus, AnyWorkItem, DrillLevel, Feature, Pbi, Task, WorkItemKind } from '../types/domain';
+import type {
+  AnyStatus,
+  AnyWorkItem,
+  DrillLevel,
+  Feature,
+  Pbi,
+  Task,
+  WorkItemKind,
+} from '../types/domain';
 import { DrillBackRail } from './DrillBackRail';
 import { WorkItemTile } from './WorkItemTile';
 
@@ -29,7 +37,12 @@ interface HierarchyDrillViewProps {
   onToggleExpand: (kind: WorkItemKind, id: number | string) => void;
   onStatusChange: (kind: WorkItemKind, item: AnyWorkItem, status: AnyStatus) => void;
   onToggleTaskDone: (task: Task) => void;
-  onDragStart: (kind: WorkItemKind, scope: string, id: number | string, e: DragEvent<HTMLElement>) => void;
+  onDragStart: (
+    kind: WorkItemKind,
+    scope: string,
+    id: number | string,
+    e: DragEvent<HTMLElement>
+  ) => void;
   onDragOver: (scope: string, id: number | string, e: DragEvent<HTMLElement>) => void;
   onDragLeave: (e: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
@@ -97,10 +110,7 @@ export function HierarchyDrillView({
 
   return (
     <div className="drill-viewport">
-      <div
-        className="drill-track"
-        style={{ transform: `translateX(-${drillLevel * 100}%)` }}
-      >
+      <div className="drill-track" style={{ transform: `translateX(-${drillLevel * 100}%)` }}>
         {/* Level 0: Features */}
         <section className="drill-panel" aria-label="Features">
           <div className="drill-header">
@@ -207,11 +217,7 @@ export function HierarchyDrillView({
                 <div className="drill-header-left">
                   <div className="drill-title-group">
                     <div className="drill-breadcrumbs">
-                      <button
-                        type="button"
-                        className="crumb-btn"
-                        onClick={() => onDrillBack(0)}
-                      >
+                      <button type="button" className="crumb-btn" onClick={() => onDrillBack(0)}>
                         Features
                       </button>
                       <span className="crumb-sep">/</span>
@@ -236,7 +242,8 @@ export function HierarchyDrillView({
                     <div className="empty-state">
                       <h2>No PBIs yet</h2>
                       <p>
-                        Add a Product Backlog Item under {activeFeature.key} — {activeFeature.title}.
+                        Add a Product Backlog Item under {activeFeature.key} — {activeFeature.title}
+                        .
                       </p>
                       <button
                         type="button"
@@ -307,19 +314,11 @@ export function HierarchyDrillView({
                 <div className="drill-header-left">
                   <div className="drill-title-group">
                     <div className="drill-breadcrumbs">
-                      <button
-                        type="button"
-                        className="crumb-btn"
-                        onClick={() => onDrillBack(0)}
-                      >
+                      <button type="button" className="crumb-btn" onClick={() => onDrillBack(0)}>
                         Features
                       </button>
                       <span className="crumb-sep">/</span>
-                      <button
-                        type="button"
-                        className="crumb-btn"
-                        onClick={() => onDrillBack(1)}
-                      >
+                      <button type="button" className="crumb-btn" onClick={() => onDrillBack(1)}>
                         {activeFeature.key}
                       </button>
                       <span className="crumb-sep">/</span>

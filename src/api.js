@@ -211,7 +211,9 @@ async function handleSubRouteRequest(req, res, url, method, adapter) {
     return false;
   }
 
-  const deleteLinkMatch = url.pathname.match(/^\/api\/(features|pbis|tasks)\/([^/]+)\/links\/([^/]+)$/);
+  const deleteLinkMatch = url.pathname.match(
+    /^\/api\/(features|pbis|tasks)\/([^/]+)\/links\/([^/]+)$/
+  );
   if (deleteLinkMatch && method === 'DELETE') {
     const kind = SUB_ROUTE_KIND_MAP[deleteLinkMatch[1]];
     const id = decodeURIComponent(deleteLinkMatch[2]);

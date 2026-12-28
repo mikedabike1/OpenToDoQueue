@@ -1,7 +1,9 @@
 import type { Feature, TaskWithContext, WorkItemKind, AnyWorkItem } from '../types/domain';
 
 export function firstSentence(text: string | null | undefined): string {
-  const cleaned = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const cleaned = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleaned) return '';
   const match = cleaned.match(/^.*?[.!?](?=\s|$)/);
   return match ? match[0] : cleaned;
@@ -91,7 +93,7 @@ export function reorderItems<T extends { id: number | string; sort_order: number
 ): { nextItems: T[]; changed: Array<{ id: number | string; sort_order: number }> } | null {
   const fromIdx = items.findIndex((item) => String(item.id) === String(draggedId));
   const targetIdx = items.findIndex((item) => String(item.id) === String(targetId));
-  if (fromIdx === -1 || targetIdx === -1 || fromIdx === targetIdx && !dropAfter) return null;
+  if (fromIdx === -1 || targetIdx === -1 || (fromIdx === targetIdx && !dropAfter)) return null;
 
   const next = [...items];
   const [moved] = next.splice(fromIdx, 1);

@@ -34,13 +34,18 @@ function itemToFormValues(item: AnyWorkItem, descriptionOverride?: string): Reco
   }
   if ('feature_id' in item) {
     base.feature_id = String(item.feature_id ?? '');
-    base.story_points = item.story_points === null || item.story_points === undefined ? '' : String(item.story_points);
+    base.story_points =
+      item.story_points === null || item.story_points === undefined
+        ? ''
+        : String(item.story_points);
     base.acceptance_criteria = item.acceptance_criteria ?? '';
   }
   if ('pbi_id' in item) {
     base.pbi_id = item.pbi_id === null || item.pbi_id === undefined ? '' : String(item.pbi_id);
     base.estimate_hours =
-      item.estimate_hours === null || item.estimate_hours === undefined ? '' : String(item.estimate_hours);
+      item.estimate_hours === null || item.estimate_hours === undefined
+        ? ''
+        : String(item.estimate_hours);
   }
   return base;
 }

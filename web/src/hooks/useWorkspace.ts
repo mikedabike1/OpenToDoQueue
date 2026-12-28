@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  createWorkItem,
-  deleteWorkItem,
-  fetchWorkspaceTree,
-  updateWorkItem,
-} from '../api/client';
+import { createWorkItem, deleteWorkItem, fetchWorkspaceTree, updateWorkItem } from '../api/client';
 import { reorderItems } from '../logic/workspace';
 import type {
   AnyStatus,
@@ -56,7 +51,11 @@ interface UseWorkspaceOptions {
 
 export function useWorkspace({ showToast }: UseWorkspaceOptions) {
   const initialNav = useMemo(() => readInitialNavState(), []);
-  const [tree, setTree] = useState<TreeResponse>({ features: [], standaloneTasks: [], stats: null });
+  const [tree, setTree] = useState<TreeResponse>({
+    features: [],
+    standaloneTasks: [],
+    stats: null,
+  });
   const [source, setSource] = useState<SourceMetadata | null>(null);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
@@ -153,7 +152,9 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
     [effectiveFilters]
   );
 
+  // Fetch-on-change: refreshTree is async and syncs React state with the remote server.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshTree(effectiveFilters);
   }, [effectiveFilters, refreshTree]);
 
@@ -169,12 +170,12 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
     () =>
       Boolean(
         filters.search.trim() ||
-          filters.status ||
-          filters.priority ||
-          filters.iteration ||
-          filters.assignee ||
-          filters.team ||
-          filters.label
+        filters.status ||
+        filters.priority ||
+        filters.iteration ||
+        filters.assignee ||
+        filters.team ||
+        filters.label
       ),
     [filters]
   );
@@ -229,7 +230,12 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
   );
 
   const updateItem = useCallback(
-    async (kind: WorkItemKind, id: number | string, payload: Record<string, unknown>, label?: string) => {
+    async (
+      kind: WorkItemKind,
+      id: number | string,
+      payload: Record<string, unknown>,
+      label?: string
+    ) => {
       await updateWorkItem(kind, id, payload);
       showToast(`Updated ${label ?? kind}.`);
       await refreshTree();
@@ -268,7 +274,13 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
   );
 
   const reorderWithinScope = useCallback(
-    async (kind: WorkItemKind, scope: string, draggedId: string, targetId: string, dropAfter: boolean) => {
+    async (
+      kind: WorkItemKind,
+      scope: string,
+      draggedId: string,
+      targetId: string,
+      dropAfter: boolean
+    ) => {
       let changed: Array<{ id: number | string; sort_order: number }> = [];
 
       setTree((prev) => {
