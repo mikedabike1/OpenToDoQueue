@@ -32,9 +32,7 @@ export function StatusSelect({ kind, value, onChange }: StatusSelectProps) {
 
 export function UrgencyDot({ priority }: { priority: Priority }) {
   return (
-    <span className={`priority-dot priority-${priority}`}>
-      {formatUrgencyLabel(priority)}
-    </span>
+    <span className={`priority-dot priority-${priority}`}>{formatUrgencyLabel(priority)}</span>
   );
 }
 

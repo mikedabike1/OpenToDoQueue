@@ -6,6 +6,8 @@ import { DB_PATH } from './config.js';
 export function openDatabase(dbPath = DB_PATH) {
   if (dbPath !== ':memory:') {
     const dir = path.dirname(dbPath);
+    // dbPath comes from trusted server configuration, not request input.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -229,10 +231,11 @@ function computeWorkspaceStats({ features, pbis, tasks, standaloneCount }) {
   };
 }
 
-export function buildTreeFromCollections(
-  { features = [], pbis = [], tasks = [] },
-  filters = {}
-) {
+/**
+ * @param {{ features?: any[], pbis?: any[], tasks?: any[] }} collections
+ * @param {Record<string, any>} [filters]
+ */
+export function buildTreeFromCollections({ features = [], pbis = [], tasks = [] }, filters = {}) {
   const { tasksByPbi, standaloneTasks } = groupTasksByPbi(tasks);
   const pbisByFeature = groupPbisByFeature(pbis, tasksByPbi);
   const filter = createItemFilter(filters);
@@ -259,20 +262,19 @@ export function buildTreeFromCollections(
   return {
     features: enrichedFeatures,
     standaloneTasks: filter.hasFilter ? standaloneTasks.filter(filter.matches) : standaloneTasks,
-    stats: computeWorkspaceStats({ features, pbis, tasks, standaloneCount: standaloneTasks.length }),
+    stats: computeWorkspaceStats({
+      features,
+      pbis,
+      tasks,
+      standaloneCount: standaloneTasks.length,
+    }),
   };
 }
 
 export function getWorkspaceTree(db, filters = {}) {
-  const features = db
-    .prepare('SELECT * FROM features ORDER BY sort_order ASC, id ASC')
-    .all();
-  const pbis = db
-    .prepare('SELECT * FROM pbis ORDER BY sort_order ASC, id ASC')
-    .all();
-  const tasks = db
-    .prepare('SELECT * FROM tasks ORDER BY sort_order ASC, id ASC')
-    .all();
+  const features = db.prepare('SELECT * FROM features ORDER BY sort_order ASC, id ASC').all();
+  const pbis = db.prepare('SELECT * FROM pbis ORDER BY sort_order ASC, id ASC').all();
+  const tasks = db.prepare('SELECT * FROM tasks ORDER BY sort_order ASC, id ASC').all();
 
   return buildTreeFromCollections({ features, pbis, tasks }, filters);
 }

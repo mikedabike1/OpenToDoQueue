@@ -36,11 +36,11 @@ function parseArgs(argv) {
     exclude: ['test', 'node_modules', 'scripts'],
     highThreshold: DEFAULT_HIGH_THRESHOLD,
     mediumThreshold: DEFAULT_MEDIUM_THRESHOLD,
-    out: null,
-    lcov: null,
-    failAbove: null,
+    out: /** @type {string | null} */ (null),
+    lcov: /** @type {string | null} */ (null),
+    failAbove: /** @type {number | null} */ (null),
     pretty: true,
-    top: null,
+    top: /** @type {number | null} */ (null),
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -50,7 +50,10 @@ function parseArgs(argv) {
     } else if (arg === '--lcov' && argv[i + 1]) {
       opts.lcov = path.resolve(argv[++i]);
     } else if (arg === '--include' && argv[i + 1]) {
-      opts.include = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
+      opts.include = argv[++i]
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     } else if (arg === '--high' && argv[i + 1]) {
       opts.highThreshold = Number(argv[++i]);
     } else if (arg === '--medium' && argv[i + 1]) {
@@ -138,6 +141,7 @@ function runTestCoverage(root) {
 
 function parseLcov(lcovText, root) {
   const files = new Map();
+  /** @type {{ file: string, lines: Map<number, number>, branches: any[], functions: any[] } | null} */
   let current = null;
 
   for (const rawLine of lcovText.split(/\r?\n/)) {
@@ -164,7 +168,10 @@ function parseLcov(lcovText, root) {
       const lineNo = Number(lineStr);
       const hits = Number(hitStr);
       if (Number.isFinite(lineNo)) {
-        current.lines.set(lineNo, (current.lines.get(lineNo) ?? 0) + (Number.isFinite(hits) ? hits : 0));
+        current.lines.set(
+          lineNo,
+          (current.lines.get(lineNo) ?? 0) + (Number.isFinite(hits) ? hits : 0)
+        );
       }
     } else if (line.startsWith('BRDA:')) {
       const parts = line.slice(5).split(',');
@@ -241,7 +248,7 @@ function tokenize(source) {
     }
 
     // Strings
-    if (ch === '\'' || ch === '"') {
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       const startLine = line;
       i += 1;
@@ -297,12 +304,21 @@ function tokenize(source) {
       const prev = tokens[tokens.length - 1];
       const canStartRegex =
         !prev ||
-        prev.type === 'punct' &&
-          !new Set([')', ']', '}']).has(prev.value) ||
+        (prev.type === 'punct' && !new Set([')', ']', '}']).has(prev.value)) ||
         (prev.type === 'ident' &&
-          new Set(['return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'new', 'yield', 'await']).has(
-            prev.value
-          ));
+          new Set([
+            'return',
+            'throw',
+            'case',
+            'in',
+            'of',
+            'typeof',
+            'void',
+            'delete',
+            'new',
+            'yield',
+            'await',
+          ]).has(prev.value));
       if (canStartRegex) {
         const startLine = line;
         let j = i + 1;
@@ -430,11 +446,7 @@ function detectFunctionAt(tokens, idx) {
   }
 
   // Class / object method: name(...) { ... }
-  if (
-    tok.type === 'ident' &&
-    !SKIP_METHOD_NAMES.has(tok.value) &&
-    tokens[idx + 1]?.value === '('
-  ) {
+  if (tok.type === 'ident' && !SKIP_METHOD_NAMES.has(tok.value) && tokens[idx + 1]?.value === '(') {
     const prev = tokens[idx - 1];
     const isMethodContext =
       !prev ||
@@ -443,7 +455,10 @@ function detectFunctionAt(tokens, idx) {
       prev.value === ';' ||
       prev.value === ',' ||
       (prev.type === 'ident' &&
-        (prev.value === 'async' || prev.value === 'static' || prev.value === 'get' || prev.value === 'set'));
+        (prev.value === 'async' ||
+          prev.value === 'static' ||
+          prev.value === 'get' ||
+          prev.value === 'set'));
 
     if (!isMethodContext) return null;
     const closeParen = findMatchingParen(tokens, idx + 1);
@@ -519,7 +534,13 @@ function classifyRisk(crap, highThreshold, mediumThreshold) {
 
 function measureSpanCoverage(lcovEntry, startLine, endLine) {
   if (!lcovEntry) {
-    return { linesTotal: 0, linesCovered: 0, lineCoverage: 0, branchesTotal: 0, branchesCovered: 0 };
+    return {
+      linesTotal: 0,
+      linesCovered: 0,
+      lineCoverage: 0,
+      branchesTotal: 0,
+      branchesCovered: 0,
+    };
   }
 
   let linesTotal = 0;
@@ -615,7 +636,9 @@ function main() {
   const coveredLinesAll = fileResults.reduce((s, f) => s + f.linesCovered, 0);
   const avgCrapAll =
     functionResults.length > 0
-      ? Math.round((functionResults.reduce((s, f) => s + f.crap, 0) / functionResults.length) * 100) / 100
+      ? Math.round(
+          (functionResults.reduce((s, f) => s + f.crap, 0) / functionResults.length) * 100
+        ) / 100
       : 0;
   const maxCrapAll = functionResults.length > 0 ? functionResults[0].crap : 0;
 

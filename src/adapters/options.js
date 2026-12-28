@@ -7,12 +7,12 @@ const TASK_STATUSES = ['todo', 'in_progress', 'blocked', 'done'];
 const PRIORITY_VALUES = ['low', 'medium', 'high', 'critical'];
 
 export function filterOptionsByQuery(items, query = '') {
-  const q = String(query ?? '').trim().toLowerCase();
+  const q = String(query ?? '')
+    .trim()
+    .toLowerCase();
   if (!q) return items;
   return items.filter(
-    (opt) =>
-      opt.value.toLowerCase().includes(q) ||
-      opt.label.toLowerCase().includes(q)
+    (opt) => opt.value.toLowerCase().includes(q) || opt.label.toLowerCase().includes(q)
   );
 }
 

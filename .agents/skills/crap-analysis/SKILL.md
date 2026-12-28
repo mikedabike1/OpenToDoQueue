@@ -17,9 +17,11 @@ remediate the highest-risk functions, verify with tests, and produce a concise m
 
 1. **Capture baseline CRAP JSON**
    Run the analysis script from the workspace root:
+
    ```bash
    node --disable-warning=ExperimentalWarning scripts/crap-analysis.js --out /tmp/crap-before.json
    ```
+
    (Or run via `npm run crap -- --out /tmp/crap-before.json`.)
 
 2. **Inspect hotspots**
@@ -35,10 +37,12 @@ remediate the highest-risk functions, verify with tests, and produce a concise m
    - Keep external behavior and API contracts intact.
 
 4. **Verify and capture updated CRAP JSON**
+
    ```bash
    npm test
    node --disable-warning=ExperimentalWarning scripts/crap-analysis.js --out /tmp/crap-after.json
    ```
+
    Confirm all tests pass and compare baseline vs. updated scores for the targeted functions and overall summary.
 
 5. **Produce markdown report**
