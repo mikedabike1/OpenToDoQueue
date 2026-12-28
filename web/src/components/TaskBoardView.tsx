@@ -1,11 +1,6 @@
 import { useState, type DragEvent } from 'react';
 import { isClaudeStageStatus, TASK_STATUSES } from '../logic/constants';
-import type {
-  AnyStatus,
-  ClaudeSessionSummary,
-  TaskStatus,
-  TaskWithContext,
-} from '../types/domain';
+import type { AnyStatus, ClaudeSessionSummary, TaskStatus, TaskWithContext } from '../types/domain';
 import { StatusSelect, WorkItemMetaPills } from './MetaBadges';
 
 interface TaskBoardViewProps {

@@ -47,13 +47,19 @@ export function CreateDrawerContainer({
   onClose,
   showToast,
 }: CreateDrawerContainerProps) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => buildInitialValues(drawer));
   const [error, setError] = useState<ApiError | null>(null);
   const [saving, setSaving] = useState(false);
+  const [prevDrawer, setPrevDrawer] = useState(drawer);
 
-  useEffect(() => {
+  // Reset the form when a different drawer opens (adjust state during render, not in an effect).
+  if (drawer !== prevDrawer) {
+    setPrevDrawer(drawer);
     setValues(buildInitialValues(drawer));
     setError(null);
+  }
+
+  useEffect(() => {
     if (drawer) {
       onOptionQuery('assignee', '');
       onOptionQuery('team', '');

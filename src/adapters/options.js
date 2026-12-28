@@ -1,20 +1,15 @@
-import {
-  FEATURE_STATUSES,
-  PRIORITIES,
-  STATUS_LABELS,
-  TASK_STATUSES,
-} from '../config.js';
+import { FEATURE_STATUSES, PRIORITIES, STATUS_LABELS, TASK_STATUSES } from '../config.js';
 import { ValidationError } from '../validation.js';
 
 export const ALLOWED_OPTION_FIELDS = ['assignee', 'team', 'iteration', 'status', 'priority'];
 
 export function filterOptionsByQuery(items, query = '') {
-  const q = String(query ?? '').trim().toLowerCase();
+  const q = String(query ?? '')
+    .trim()
+    .toLowerCase();
   if (!q) return items;
   return items.filter(
-    (opt) =>
-      opt.value.toLowerCase().includes(q) ||
-      opt.label.toLowerCase().includes(q)
+    (opt) => opt.value.toLowerCase().includes(q) || opt.label.toLowerCase().includes(q)
   );
 }
 

@@ -192,6 +192,13 @@ function handleApiError(res, err) {
   return sendJson(res, 500, { error: 'Internal server error.' });
 }
 
+/**
+ * @param {any} req
+ * @param {any} res
+ * @param {URL} url
+ * @param {any} adapter
+ * @param {any} [claudeManager]
+ */
 export async function handleApiRequest(req, res, url, adapter, claudeManager = null) {
   const method = req.method ?? 'GET';
   const pathname = url.pathname;

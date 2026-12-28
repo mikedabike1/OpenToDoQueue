@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  fetchClaudeSessions,
-  startClaudeSession,
-  stopClaudeSession,
-} from '../api/client';
+import { fetchClaudeSessions, startClaudeSession, stopClaudeSession } from '../api/client';
 import type { ClaudeSessionSummary, TaskStatus } from '../types/domain';
 
 export function useClaudeSessions() {
-  const [sessionsByTaskId, setSessionsByTaskId] = useState<
-    Record<string, ClaudeSessionSummary>
-  >({});
+  const [sessionsByTaskId, setSessionsByTaskId] = useState<Record<string, ClaudeSessionSummary>>(
+    {}
+  );
 
   const applySessionList = useCallback((list: ClaudeSessionSummary[]) => {
     const next: Record<string, ClaudeSessionSummary> = {};
@@ -84,10 +80,7 @@ export function useClaudeSessions() {
   }, [applySessionList]);
 
   const startSession = useCallback(
-    async (
-      taskId: number | string,
-      options: { forceFresh?: boolean; stage?: TaskStatus } = {}
-    ) => {
+    async (taskId: number | string, options: { forceFresh?: boolean; stage?: TaskStatus } = {}) => {
       const session = await startClaudeSession(taskId, options);
       setSessionsByTaskId((prev) => ({
         ...prev,

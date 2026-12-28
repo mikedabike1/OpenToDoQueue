@@ -13,7 +13,12 @@ describe('Source of Truth Adapters', () => {
   it('selects adapters via factory and rejects unknown sources', () => {
     const jira = createAdapter({
       source: 'jira',
-      jira: { baseUrl: 'https://example.atlassian.net', email: 'a@b.com', apiToken: 'tok', projectKey: 'PH' },
+      jira: {
+        baseUrl: 'https://example.atlassian.net',
+        email: 'a@b.com',
+        apiToken: 'tok',
+        projectKey: 'PH',
+      },
     });
     assert.equal(jira.type, 'jira');
     assert.equal(jira.configured, true);
@@ -82,7 +87,11 @@ describe('Source of Truth Adapters', () => {
     ];
 
     const fetchImpl = async (url, init = {}) => {
-      calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null });
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body) : null,
+      });
 
       if (url.includes('/rest/api/3/search')) {
         return jsonResponse({ issues: sampleIssues });
@@ -97,7 +106,9 @@ describe('Source of Truth Adapters', () => {
         return jsonResponse({ key: 'PH-4' }, 201);
       }
       if (url.includes('/rest/api/3/issue/PH-4/transitions') && (init.method ?? 'GET') === 'GET') {
-        return jsonResponse({ transitions: [{ id: '31', name: 'Start Progress', to: { name: 'In Progress' } }] });
+        return jsonResponse({
+          transitions: [{ id: '31', name: 'Start Progress', to: { name: 'In Progress' } }],
+        });
       }
       if (url.includes('/rest/api/3/issue/PH-4/transitions') && init.method === 'POST') {
         return jsonResponse(null, 204);
@@ -163,16 +174,17 @@ describe('Source of Truth Adapters', () => {
     assert.equal(postCall.body.fields.customfield_10001.name, 'Platform');
     assert.equal(postCall.body.fields.customfield_10020, 10);
     assert.equal(postCall.body.fields.description.type, 'doc');
-    const transitionPost = calls.find(
-      (c) => c.method === 'POST' && c.url.includes('/transitions')
-    );
+    const transitionPost = calls.find((c) => c.method === 'POST' && c.url.includes('/transitions'));
     assert.equal(transitionPost.body.transition.id, '31');
   });
 
   it('JiraAdapter returns 503 when unconfigured', async () => {
     const adapter = new JiraAdapter({ config: {} });
     assert.equal(adapter.configured, false);
-    await assert.rejects(() => adapter.getTree(), (err) => err.statusCode === 503);
+    await assert.rejects(
+      () => adapter.getTree(),
+      (err) => err.statusCode === 503
+    );
   });
 
   it('GitLabAdapter maps hierarchy and passes through title, description, assignee, status, team, and iteration', async () => {
@@ -212,7 +224,11 @@ describe('Source of Truth Adapters', () => {
     ];
 
     const fetchImpl = async (url, init = {}) => {
-      calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null });
+      calls.push({
+        url,
+        method: init.method ?? 'GET',
+        body: init.body ? JSON.parse(init.body) : null,
+      });
 
       if (url.includes('/issues?state=all')) {
         return jsonResponse(sampleIssues);
@@ -225,16 +241,19 @@ describe('Source of Truth Adapters', () => {
       }
       if (url.endsWith('/issues') && init.method === 'POST') {
         const body = JSON.parse(init.body);
-        return jsonResponse({
-          iid: 4,
-          title: body.title,
-          description: body.description,
-          state: 'opened',
-          labels: body.labels.split(','),
-          assignees: [{ id: 7, name: 'Dana' }],
-          milestone: { title: 'Sprint 5' },
-          weight: body.weight,
-        }, 201);
+        return jsonResponse(
+          {
+            iid: 4,
+            title: body.title,
+            description: body.description,
+            state: 'opened',
+            labels: body.labels.split(','),
+            assignees: [{ id: 7, name: 'Dana' }],
+            milestone: { title: 'Sprint 5' },
+            weight: body.weight,
+          },
+          201
+        );
       }
       return jsonResponse({ error: `Unexpected URL: ${url}` }, 500);
     };
@@ -286,7 +305,10 @@ describe('Source of Truth Adapters', () => {
   it('GitLabAdapter returns 503 when unconfigured', async () => {
     const adapter = new GitLabAdapter({ config: {} });
     assert.equal(adapter.configured, false);
-    await assert.rejects(() => adapter.getTree(), (err) => err.statusCode === 503);
+    await assert.rejects(
+      () => adapter.getTree(),
+      (err) => err.statusCode === 503
+    );
   });
 
   it('JiraAdapter serves 422 errors with valid options on unmatched user, sprint, or transition and supports searchOptions', async () => {
@@ -295,29 +317,56 @@ describe('Source of Truth Adapters', () => {
         return jsonResponse([]);
       }
       if (url.includes('/rest/api/3/user/search')) {
-        return jsonResponse([{ accountId: 'a1', displayName: 'Alice', emailAddress: 'alice@example.com' }]);
+        return jsonResponse([
+          { accountId: 'a1', displayName: 'Alice', emailAddress: 'alice@example.com' },
+        ]);
       }
       if (url.includes('/rest/agile/1.0/board/7/sprint')) {
-        return jsonResponse({ values: [{ id: 10, name: 'Sprint 4', state: 'active' }, { id: 11, name: 'Sprint 5', state: 'future' }] });
+        return jsonResponse({
+          values: [
+            { id: 10, name: 'Sprint 4', state: 'active' },
+            { id: 11, name: 'Sprint 5', state: 'future' },
+          ],
+        });
       }
       if (url.includes('/rest/api/3/issue/PH-1/transitions')) {
-        return jsonResponse({ transitions: [{ id: '1', name: 'Move to QA', to: { name: 'In Review' } }] });
+        return jsonResponse({
+          transitions: [{ id: '1', name: 'Move to QA', to: { name: 'In Review' } }],
+        });
       }
       return jsonResponse({ issues: [] });
     };
 
     const adapter = new JiraAdapter({
-      config: { baseUrl: 'https://example.atlassian.net', email: 'a@b.com', apiToken: 'tok', projectKey: 'PH', boardId: '7' },
+      config: {
+        baseUrl: 'https://example.atlassian.net',
+        email: 'a@b.com',
+        apiToken: 'tok',
+        projectKey: 'PH',
+        boardId: '7',
+      },
       fetchImpl,
     });
 
     await assert.rejects(
-      () => adapter.createFeature({ title: 'X', assignee: 'Nobody', priority: 'medium', status: 'backlog' }),
+      () =>
+        adapter.createFeature({
+          title: 'X',
+          assignee: 'Nobody',
+          priority: 'medium',
+          status: 'backlog',
+        }),
       (err) => err.statusCode === 422 && err.details?.field === 'assignee'
     );
 
     await assert.rejects(
-      () => adapter.createFeature({ title: 'X', iteration: 'Sprint 99', priority: 'medium', status: 'backlog' }),
+      () =>
+        adapter.createFeature({
+          title: 'X',
+          iteration: 'Sprint 99',
+          priority: 'medium',
+          status: 'backlog',
+        }),
       (err) => err.statusCode === 422 && err.details?.validOptions.includes('Sprint 4')
     );
 
@@ -327,16 +376,25 @@ describe('Source of Truth Adapters', () => {
     );
 
     const sprintOpts = await adapter.searchOptions({ field: 'iteration', query: '5' });
-    assert.deepEqual(sprintOpts.map((o) => o.value), ['Sprint 5']);
+    assert.deepEqual(
+      sprintOpts.map((o) => o.value),
+      ['Sprint 5']
+    );
 
     const statusOpts = await adapter.searchOptions({ field: 'status', id: 'PH-1' });
-    assert.deepEqual(statusOpts.map((o) => o.value), ['In Review']);
+    assert.deepEqual(
+      statusOpts.map((o) => o.value),
+      ['In Review']
+    );
 
     const staticStatus = await adapter.searchOptions({ field: 'status', kind: 'task' });
     assert.ok(staticStatus.some((o) => o.value === 'blocked'));
 
     const priorityOpts = await adapter.searchOptions({ field: 'priority', query: 'hi' });
-    assert.deepEqual(priorityOpts.map((o) => o.value), ['high']);
+    assert.deepEqual(
+      priorityOpts.map((o) => o.value),
+      ['high']
+    );
 
     const assigneeOpts = await adapter.searchOptions({ field: 'assignee', query: 'al' });
     assert.equal(assigneeOpts[0].value, 'Alice');
@@ -376,7 +434,11 @@ describe('Source of Truth Adapters', () => {
         return jsonResponse([{ id: 55, title: 'Sprint 5', state: 'active' }]);
       }
       if (url.includes('/labels')) {
-        return jsonResponse([{ name: 'team::Platform' }, { name: 'team::Web' }, { name: 'type::task' }]);
+        return jsonResponse([
+          { name: 'team::Platform' },
+          { name: 'team::Web' },
+          { name: 'type::task' },
+        ]);
       }
       return jsonResponse({ iid: 1, labels: [] });
     };
@@ -387,29 +449,48 @@ describe('Source of Truth Adapters', () => {
     });
 
     await assert.rejects(
-      () => adapter.createTask({ title: 'X', assignee: 'Nobody', priority: 'medium', status: 'todo' }),
+      () =>
+        adapter.createTask({ title: 'X', assignee: 'Nobody', priority: 'medium', status: 'todo' }),
       (err) => err.statusCode === 422 && err.details?.field === 'assignee'
     );
 
     await assert.rejects(
-      () => adapter.createTask({ title: 'X', iteration: 'Missing', priority: 'medium', status: 'todo' }),
+      () =>
+        adapter.createTask({
+          title: 'X',
+          iteration: 'Missing',
+          priority: 'medium',
+          status: 'todo',
+        }),
       (err) => err.statusCode === 422 && err.details?.validOptions.includes('Sprint 5')
     );
 
     const teamOpts = await adapter.searchOptions({ field: 'team' });
-    assert.deepEqual(teamOpts.map((o) => o.value), ['Platform', 'Web']);
+    assert.deepEqual(
+      teamOpts.map((o) => o.value),
+      ['Platform', 'Web']
+    );
 
     const userOpts = await adapter.searchOptions({ field: 'assignee', query: 'da' });
-    assert.deepEqual(userOpts.map((o) => o.value), ['dana']);
+    assert.deepEqual(
+      userOpts.map((o) => o.value),
+      ['dana']
+    );
 
     const iterOpts = await adapter.searchOptions({ field: 'iteration', query: '5' });
-    assert.deepEqual(iterOpts.map((o) => o.value), ['Sprint 5']);
+    assert.deepEqual(
+      iterOpts.map((o) => o.value),
+      ['Sprint 5']
+    );
 
     const statusOpts = await adapter.searchOptions({ field: 'status', kind: 'pbi' });
     assert.ok(statusOpts.some((o) => o.value === 'review'));
 
     const priorityOpts = await adapter.searchOptions({ field: 'priority', query: 'crit' });
-    assert.deepEqual(priorityOpts.map((o) => o.value), ['critical']);
+    assert.deepEqual(
+      priorityOpts.map((o) => o.value),
+      ['critical']
+    );
 
     await assert.rejects(
       () => adapter.searchOptions({ field: 'invalid' }),

@@ -4,12 +4,7 @@ export type Priority = 'low' | 'medium' | 'high' | 'critical';
 
 export type WorkItemStatus = 'backlog' | 'planned' | 'in_progress' | 'review' | 'done';
 export type TaskStatus =
-  | 'todo'
-  | 'in_planning'
-  | 'implementation'
-  | 'ready_for_review'
-  | 'blocked'
-  | 'done';
+  'todo' | 'in_planning' | 'implementation' | 'ready_for_review' | 'blocked' | 'done';
 export type AnyStatus = WorkItemStatus | TaskStatus;
 
 export type ClaudeSessionState = 'running' | 'completed' | 'needs_input' | 'error' | 'stopped';

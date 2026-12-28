@@ -52,6 +52,7 @@ export async function resolveTaskParentContext(adapter, task) {
   if (!task?.pbi_id) return {};
   try {
     const pbi = await adapter.getPbi(task.pbi_id);
+    /** @type {any} */
     let feature = null;
     if (pbi?.feature_id) {
       feature = await adapter.getFeature(pbi.feature_id).catch(() => null);

@@ -11,7 +11,9 @@ export function sizeTextareaElement(
 ) {
   el.style.height = 'auto';
   const maxHeight =
-    maxViewportFraction !== undefined ? Math.floor(window.innerHeight * maxViewportFraction) : Infinity;
+    maxViewportFraction !== undefined
+      ? Math.floor(window.innerHeight * maxViewportFraction)
+      : Infinity;
   const needed = Math.max(minHeight, el.scrollHeight);
   if (needed > maxHeight) {
     el.style.height = `${maxHeight}px`;

@@ -67,13 +67,10 @@ export function buildStagePrompt(task, stage, { resume = false, parentContext = 
   return `${contextBlock}\n\nCurrent Workflow Stage: ${stageLabel}\nInstructions: ${instruction}`;
 }
 
-export function buildClaudeCliArgs({
-  stage,
-  sessionName,
-  resume = false,
-  prompt,
-  extraArgs = [],
-}) {
+/**
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ */
+export function buildClaudeCliArgs({ stage, sessionName, resume = false, prompt, extraArgs = [] }) {
   const modeArgs =
     stage === 'in_planning'
       ? ['--permission-mode', 'plan']

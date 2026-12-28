@@ -37,10 +37,20 @@ function normalizeTaskStatusFromJira(name, cat) {
   if (name.includes('block')) return 'blocked';
   if (name.includes('review') || name.includes('qa')) return 'ready_for_review';
   if (name.includes('plan')) return 'in_planning';
-  if (name.includes('done') || name.includes('closed') || name.includes('resolved') || cat === 'done') {
+  if (
+    name.includes('done') ||
+    name.includes('closed') ||
+    name.includes('resolved') ||
+    cat === 'done'
+  ) {
     return 'done';
   }
-  if (name.includes('progress') || name.includes('implement') || name.includes('doing') || cat === 'indeterminate') {
+  if (
+    name.includes('progress') ||
+    name.includes('implement') ||
+    name.includes('doing') ||
+    cat === 'indeterminate'
+  ) {
     return 'implementation';
   }
   return 'todo';
@@ -52,19 +62,31 @@ function normalizeStatusFromJira(statusObj, kind) {
   if (kind === 'task') return normalizeTaskStatusFromJira(name, cat);
 
   if (name.includes('review') || name.includes('qa')) return 'review';
-  if (name.includes('block') || name.includes('progress') || name.includes('doing') || cat === 'indeterminate') {
+  if (
+    name.includes('block') ||
+    name.includes('progress') ||
+    name.includes('doing') ||
+    cat === 'indeterminate'
+  ) {
     return 'in_progress';
   }
-  if (name.includes('done') || name.includes('closed') || name.includes('resolved') || cat === 'done') {
+  if (
+    name.includes('done') ||
+    name.includes('closed') ||
+    name.includes('resolved') ||
+    cat === 'done'
+  ) {
     return 'done';
   }
-  if (name.includes('plan') || name.includes('ready') || name.includes('selected')) return 'planned';
+  if (name.includes('plan') || name.includes('ready') || name.includes('selected'))
+    return 'planned';
   return 'backlog';
 }
 
 function normalizePriorityFromJira(priorityObj) {
   const name = (priorityObj?.name ?? '').toLowerCase();
-  if (name.includes('highest') || name.includes('blocker') || name.includes('critical')) return 'critical';
+  if (name.includes('highest') || name.includes('blocker') || name.includes('critical'))
+    return 'critical';
   if (name.includes('high')) return 'high';
   if (name.includes('low')) return 'low';
   return 'medium';
@@ -86,7 +108,8 @@ function priorityToJiraName(priority) {
 function extractTeam(rawTeam) {
   if (!rawTeam) return '';
   if (typeof rawTeam === 'string') return rawTeam;
-  if (typeof rawTeam === 'object') return rawTeam.name ?? rawTeam.title ?? rawTeam.value ?? rawTeam.id ?? '';
+  if (typeof rawTeam === 'object')
+    return rawTeam.name ?? rawTeam.title ?? rawTeam.value ?? rawTeam.id ?? '';
   return String(rawTeam);
 }
 
@@ -104,7 +127,13 @@ function extractIteration(rawSprint) {
 function extractAssignee(rawAssignee) {
   if (!rawAssignee) return '';
   if (typeof rawAssignee === 'string') return rawAssignee;
-  return rawAssignee.displayName ?? rawAssignee.name ?? rawAssignee.emailAddress ?? rawAssignee.accountId ?? '';
+  return (
+    rawAssignee.displayName ??
+    rawAssignee.name ??
+    rawAssignee.emailAddress ??
+    rawAssignee.accountId ??
+    ''
+  );
 }
 
 const TRANSITION_KEYWORDS = {
@@ -135,6 +164,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     this.fetchImpl = fetchImpl;
   }
 
+  /** @returns {Record<string, any>} */
   getMetadata() {
     return {
       ...super.getMetadata(),
@@ -157,6 +187,11 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return `Basic ${token}`;
   }
 
+  /**
+   * @param {string} path
+   * @param {{ method?: string, body?: any }} [options]
+   * @returns {Promise<any>}
+   */
   async request(path, { method = 'GET', body = undefined } = {}) {
     this.assertConfigured();
     const url = `${this.config.baseUrl}${path}`;
@@ -172,6 +207,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
 
     if (res.status === 204) return null;
     const text = await res.text();
+    /** @type {any} */
     let json = null;
     try {
       json = text ? JSON.parse(text) : null;
@@ -184,7 +220,10 @@ export class JiraAdapter extends SourceOfTruthAdapter {
         json?.errorMessages?.join('; ') ||
         (json?.errors ? Object.values(json.errors).join('; ') : '') ||
         `Jira API error (${res.status})`;
-      throw new ValidationError(msg, res.status === 404 ? 404 : res.status >= 400 && res.status < 500 ? res.status : 502);
+      throw new ValidationError(
+        msg,
+        res.status === 404 ? 404 : res.status >= 400 && res.status < 500 ? res.status : 502
+      );
     }
     return json;
   }
@@ -258,7 +297,9 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     if (exact?.accountId) return exact.accountId;
     if (list.length === 1 && list[0]?.accountId) return list[0].accountId;
 
-    const validOptions = list.map((u) => u.displayName || u.emailAddress || u.accountId).filter(Boolean);
+    const validOptions = list
+      .map((u) => u.displayName || u.emailAddress || u.accountId)
+      .filter(Boolean);
     throw new ValidationError(
       validOptions.length > 0
         ? `Jira assignee "${assignee}" did not match uniquely. Valid matches: ${validOptions.join(', ')}.`
@@ -335,9 +376,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       if (team) teams.add(team);
     }
     return filterOptionsByQuery(
-      [...teams]
-        .sort((a, b) => a.localeCompare(b))
-        .map((t) => ({ value: t, label: t })),
+      [...teams].sort((a, b) => a.localeCompare(b)).map((t) => ({ value: t, label: t })),
       query
     );
   }
@@ -357,6 +396,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     );
   }
 
+  /** @param {{ field?: string, query?: string, kind?: string, id?: string }} [params] */
   async searchOptions({ field, query = '', kind = '', id = '' } = {}) {
     const handlers = {
       assignee: () => this.searchAssigneeOptions(query),
@@ -481,10 +521,14 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return data?.issues ?? [];
   }
 
+  /** @param {Record<string, any>} [filters] */
   async getTree(filters = {}) {
     const issues = await this.fetchProjectIssues();
+    /** @type {any[]} */
     const features = [];
+    /** @type {any[]} */
     const pbis = [];
+    /** @type {any[]} */
     const tasks = [];
 
     for (const issue of issues) {
@@ -540,6 +584,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return { deleted: true, id };
   }
 
+  /** @param {{ featureId?: any }} [options] */
   async listPbis({ featureId = null } = {}) {
     const issues = await this.fetchProjectIssues();
     const pbis = issues
@@ -586,6 +631,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return { deleted: true, id };
   }
 
+  /** @param {{ pbiId?: any }} [options] */
   async listTasks({ pbiId = undefined } = {}) {
     const issues = await this.fetchProjectIssues();
     const tasks = issues

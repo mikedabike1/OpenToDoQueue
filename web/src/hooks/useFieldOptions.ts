@@ -18,10 +18,13 @@ export function useFieldOptions() {
     }
   }, []);
 
+  // Initial data fetch: state is only set after the awaited request resolves.
   useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
     void loadOption('assignee');
     void loadOption('team');
     void loadOption('iteration');
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [loadOption]);
 
   return { options, loadOption };

@@ -16,16 +16,28 @@ const ERROR_PATTERNS = [
 ];
 
 const NEEDS_INPUT_PATTERNS = [
-  { pattern: /Do you want to (?:proceed|make this edit|create|run|allow|delete|overwrite|execute)/i, reason: 'Waiting for tool permission approval.' },
+  {
+    pattern: /Do you want to (?:proceed|make this edit|create|run|allow|delete|overwrite|execute)/i,
+    reason: 'Waiting for tool permission approval.',
+  },
   { pattern: /Would you like to proceed/i, reason: 'Waiting for plan or action approval.' },
   { pattern: /Allow Claude to\b/i, reason: 'Waiting for permission approval.' },
   { pattern: /Yes,\s*and don't ask again/i, reason: 'Waiting for permission selection.' },
   { pattern: /Yes,\s*allow/i, reason: 'Waiting for permission selection.' },
   { pattern: /\bApprove plan\b/i, reason: 'Waiting for plan approval.' },
   { pattern: /\bReady to code\?/i, reason: 'Waiting for plan confirmation.' },
-  { pattern: /\bpermission (?:required|needed|prompt)\b/i, reason: 'Permission required in terminal.' },
-  { pattern: /\bneeds your (?:permission|feedback|approval|input|confirmation)\b/i, reason: 'Waiting for user feedback or permission.' },
-  { pattern: /\bwaiting for (?:your )?(?:input|feedback|permission|approval|confirmation)\b/i, reason: 'Waiting for user input.' },
+  {
+    pattern: /\bpermission (?:required|needed|prompt)\b/i,
+    reason: 'Permission required in terminal.',
+  },
+  {
+    pattern: /\bneeds your (?:permission|feedback|approval|input|confirmation)\b/i,
+    reason: 'Waiting for user feedback or permission.',
+  },
+  {
+    pattern: /\bwaiting for (?:your )?(?:input|feedback|permission|approval|confirmation)\b/i,
+    reason: 'Waiting for user input.',
+  },
   { pattern: /\[(?:y\/n|Y\/n|y\/N)\]/, reason: 'Waiting for yes/no confirmation.' },
   { pattern: /\((?:y\/n|Y\/n|y\/N)\)/, reason: 'Waiting for yes/no confirmation.' },
 ];

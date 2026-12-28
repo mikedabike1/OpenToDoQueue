@@ -213,10 +213,14 @@ sys.exit(0)
     const permSig = detectImmediateSignal('Do you want to make this edit to server.js? [y/n]');
     assert.equal(permSig?.state, 'needs_input');
 
-    const questionIdle = detectIdleSignal('I found two auth strategies.\nWhich one should we use?\n❯ ');
+    const questionIdle = detectIdleSignal(
+      'I found two auth strategies.\nWhich one should we use?\n❯ '
+    );
     assert.equal(questionIdle?.state, 'needs_input');
 
-    const doneIdle = detectIdleSignal('Implemented all endpoints and verified tests pass.\n? for shortcuts\n❯ ');
+    const doneIdle = detectIdleSignal(
+      'Implemented all endpoints and verified tests pass.\n? for shortcuts\n❯ '
+    );
     assert.equal(doneIdle?.state, 'completed');
 
     assert.equal(detectIdleSignal('   '), null);
@@ -254,7 +258,13 @@ sys.exit(0)
       resume: true,
       prompt: 'implement',
     });
-    assert.deepEqual(resumedArgs, ['--resume', 'ph-TSK-5', '--permission-mode', 'default', 'implement']);
+    assert.deepEqual(resumedArgs, [
+      '--resume',
+      'ph-TSK-5',
+      '--permission-mode',
+      'default',
+      'implement',
+    ]);
   });
 
   it('starts a PTY session on In Planning, completes (green), and resumes with --resume across Implementation and Ready for Review', async () => {
@@ -510,7 +520,8 @@ sys.exit(0)
       'implementation'
     );
     assert.equal(
-      jira.mapIssue({ key: 'PH-12', fields: { status: { name: 'Ready for Review' } } }, 'task').status,
+      jira.mapIssue({ key: 'PH-12', fields: { status: { name: 'Ready for Review' } } }, 'task')
+        .status,
       'ready_for_review'
     );
     assert.equal(

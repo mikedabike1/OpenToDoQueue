@@ -77,12 +77,16 @@ export function ClaudeTerminalModal({
   const taskStatusRef = useRef(task.status);
   const onStartSessionRef = useRef(onStartSession);
 
-  taskStatusRef.current = task.status;
-  onStartSessionRef.current = onStartSession;
+  const [prevSessionProp, setPrevSessionProp] = useState(session);
+  if (session !== prevSessionProp) {
+    setPrevSessionProp(session);
+    if (session) setLiveSession(session);
+  }
 
   useEffect(() => {
-    if (session) setLiveSession(session);
-  }, [session]);
+    taskStatusRef.current = task.status;
+    onStartSessionRef.current = onStartSession;
+  }, [task.status, onStartSession]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -364,12 +368,7 @@ export function ClaudeTerminalModal({
               </div>
             )}
 
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Close modal"
-              onClick={onClose}
-            >
+            <button type="button" className="icon-btn" aria-label="Close modal" onClick={onClose}>
               ✕
             </button>
           </div>

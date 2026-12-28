@@ -61,10 +61,7 @@ export function TaskBoardContainer({
   );
 
   const selectedTask = useMemo(
-    () =>
-      modalState
-        ? tasks.find((t) => String(t.id) === modalState.taskId) ?? null
-        : null,
+    () => (modalState ? (tasks.find((t) => String(t.id) === modalState.taskId) ?? null) : null),
     [modalState, tasks]
   );
 
@@ -76,9 +73,7 @@ export function TaskBoardContainer({
         onSelectTask={(task, initialTab = 'terminal') =>
           setModalState({ taskId: String(task.id), initialTab })
         }
-        onStatusChange={(task, status) =>
-          void onStatusChange('task', task.id, status, task.key)
-        }
+        onStatusChange={(task, status) => void onStatusChange('task', task.id, status, task.key)}
       />
 
       {selectedTask && modalState && (

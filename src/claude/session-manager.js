@@ -4,11 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLAUDE_CONFIG } from '../config.js';
 import { nowIso } from '../db.js';
-import {
-  detectIdleSignal,
-  detectImmediateSignal,
-  isMissingResumedSession,
-} from './detector.js';
+import { detectIdleSignal, detectImmediateSignal, isMissingResumedSession } from './detector.js';
 import {
   buildClaudeCliArgs,
   buildStagePrompt,
@@ -47,19 +43,20 @@ function defaultSpawnPty({ bin, args, cwd, cols = 120, rows = 36, env = {} }) {
     stdout: child.stdio[1],
     stderr: child.stdio[2],
     write(data) {
-      if (child.stdio[0] && !child.stdio[0].destroyed) {
-        child.stdio[0].write(data);
+      const stdin = /** @type {any} */ (child.stdio[0]);
+      if (stdin && !stdin.destroyed) {
+        stdin.write(data);
       }
     },
     resize(nextCols, nextRows) {
-      const ctrl = child.stdio[3];
+      const ctrl = /** @type {any} */ (child.stdio[3]);
       if (ctrl && !ctrl.destroyed) {
         ctrl.write(`${JSON.stringify({ cols: nextCols, rows: nextRows })}\n`);
       }
     },
     kill(signal = 'SIGTERM') {
       try {
-        child.kill(signal);
+        child.kill(/** @type {any} */ (signal));
       } catch {
         // Ignore already-exited child
       }
@@ -95,6 +92,9 @@ function isQuickMenuResponse(data) {
 }
 
 export class ClaudeSessionManager {
+  /**
+   * @param {{ db?: any, bin?: string, workdir?: string, extraArgs?: string[], idleMs?: number, spawnPty?: any }} [options]
+   */
   constructor({
     db = null,
     bin = CLAUDE_CONFIG.bin,
@@ -313,7 +313,9 @@ export class ClaudeSessionManager {
   startSession(task, { stage = task.status, forceFresh = false, parentContext = {} } = {}) {
     const taskId = String(task.id);
     const existing = this.sessions.get(taskId) ?? null;
-    const canResume = Boolean(!forceFresh && existing && existing.hasHistory && existing.sessionName);
+    const canResume = Boolean(
+      !forceFresh && existing && existing.hasHistory && existing.sessionName
+    );
 
     if (existing) {
       this.terminateActiveHandle(existing, 'stage_switch');
@@ -380,11 +382,12 @@ export class ClaudeSessionManager {
         cwd: this.workdir,
       });
     } catch (err) {
-      const msg = `\x1b[1;31m[claude-error] Failed to spawn session: ${err.message}\x1b[0m\r\n`;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const msg = `\x1b[1;31m[claude-error] Failed to spawn session: ${errMsg}\x1b[0m\r\n`;
       entry.active = false;
       entry.exitCode = 127;
       this.appendOutput(entry, msg);
-      this.transitionEntryState(entry, 'error', err.message);
+      this.transitionEntryState(entry, 'error', errMsg);
       return;
     }
 

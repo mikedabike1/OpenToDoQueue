@@ -51,47 +51,47 @@ Open **http://127.0.0.1:3000** in your browser.
 
 ### Common
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `PORT` | `3000` | Port for the HTTP server |
-| `HOST` | `127.0.0.1` | Host interface to bind |
-| `SOURCE_OF_TRUTH` | `local` | Active adapter: `local`, `jira`, or `gitlab` |
-| `DB_PATH` | `data/project-harness.db` | SQLite file path (when `SOURCE_OF_TRUTH=local`) |
-| `CLAUDE_BIN` | `claude` | Local Claude Code CLI binary invoked for Task Board sessions |
-| `CLAUDE_WORKDIR` | repo root | Working directory for spawned Claude Code PTY sessions |
-| `CLAUDE_ARGS` | `""` | Optional extra CLI flags appended when launching `claude` |
+| Variable          | Default                   | Description                                                  |
+| ----------------- | ------------------------- | ------------------------------------------------------------ |
+| `PORT`            | `3000`                    | Port for the HTTP server                                     |
+| `HOST`            | `127.0.0.1`               | Host interface to bind                                       |
+| `SOURCE_OF_TRUTH` | `local`                   | Active adapter: `local`, `jira`, or `gitlab`                 |
+| `DB_PATH`         | `data/project-harness.db` | SQLite file path (when `SOURCE_OF_TRUTH=local`)              |
+| `CLAUDE_BIN`      | `claude`                  | Local Claude Code CLI binary invoked for Task Board sessions |
+| `CLAUDE_WORKDIR`  | repo root                 | Working directory for spawned Claude Code PTY sessions       |
+| `CLAUDE_ARGS`     | `""`                      | Optional extra CLI flags appended when launching `claude`    |
 
 ### Jira Adapter (`SOURCE_OF_TRUTH=jira`)
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `JIRA_BASE_URL` | — | Jira instance URL (e.g. `https://your-org.atlassian.net`) |
-| `JIRA_EMAIL` | — | Atlassian account email |
-| `JIRA_API_TOKEN` | — | Atlassian API token |
-| `JIRA_PROJECT_KEY` | — | Target Jira project key (e.g. `PH`) |
-| `JIRA_BOARD_ID` | auto | Optional Agile board ID for sprint lookups |
-| `JIRA_FEATURE_ISSUE_TYPE` | `Epic` | Issue type mapped to Features |
-| `JIRA_PBI_ISSUE_TYPE` | `Story` | Issue type mapped to PBIs |
-| `JIRA_TASK_ISSUE_TYPE` | `Sub-task` | Issue type mapped to Tasks |
-| `JIRA_SPRINT_FIELD` | `customfield_10020` | Custom field ID for Sprint / Iteration |
-| `JIRA_TEAM_FIELD` | `customfield_10001` | Custom field ID for Team |
-| `JIRA_STORY_POINTS_FIELD` | `customfield_10016` | Custom field ID for Story Points |
+| Variable                  | Default             | Description                                               |
+| ------------------------- | ------------------- | --------------------------------------------------------- |
+| `JIRA_BASE_URL`           | —                   | Jira instance URL (e.g. `https://your-org.atlassian.net`) |
+| `JIRA_EMAIL`              | —                   | Atlassian account email                                   |
+| `JIRA_API_TOKEN`          | —                   | Atlassian API token                                       |
+| `JIRA_PROJECT_KEY`        | —                   | Target Jira project key (e.g. `PH`)                       |
+| `JIRA_BOARD_ID`           | auto                | Optional Agile board ID for sprint lookups                |
+| `JIRA_FEATURE_ISSUE_TYPE` | `Epic`              | Issue type mapped to Features                             |
+| `JIRA_PBI_ISSUE_TYPE`     | `Story`             | Issue type mapped to PBIs                                 |
+| `JIRA_TASK_ISSUE_TYPE`    | `Sub-task`          | Issue type mapped to Tasks                                |
+| `JIRA_SPRINT_FIELD`       | `customfield_10020` | Custom field ID for Sprint / Iteration                    |
+| `JIRA_TEAM_FIELD`         | `customfield_10001` | Custom field ID for Team                                  |
+| `JIRA_STORY_POINTS_FIELD` | `customfield_10016` | Custom field ID for Story Points                          |
 
 ### GitLab Adapter (`SOURCE_OF_TRUTH=gitlab`)
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `GITLAB_BASE_URL` | `https://gitlab.com` | GitLab instance URL |
-| `GITLAB_TOKEN` | — | GitLab personal/project access token |
-| `GITLAB_PROJECT_ID` | — | Numeric project ID or URL-encoded path (`group/project`) |
-| `GITLAB_GROUP_ID` | — | Optional group ID |
-| `GITLAB_FEATURE_LABEL` | `type::feature` | Label identifying Feature issues |
-| `GITLAB_PBI_LABEL` | `type::pbi` | Label identifying PBI issues |
-| `GITLAB_TASK_LABEL` | `type::task` | Label identifying Task issues |
-| `GITLAB_STATUS_PREFIX` | `status::` | Scoped label prefix for status |
-| `GITLAB_PRIORITY_PREFIX` | `priority::` | Scoped label prefix for priority |
-| `GITLAB_TEAM_PREFIX` | `team::` | Scoped label prefix for team assignment |
-| `GITLAB_PARENT_PREFIX` | `parent::` | Scoped label prefix linking child issues to parent IID |
+| Variable                 | Default              | Description                                              |
+| ------------------------ | -------------------- | -------------------------------------------------------- |
+| `GITLAB_BASE_URL`        | `https://gitlab.com` | GitLab instance URL                                      |
+| `GITLAB_TOKEN`           | —                    | GitLab personal/project access token                     |
+| `GITLAB_PROJECT_ID`      | —                    | Numeric project ID or URL-encoded path (`group/project`) |
+| `GITLAB_GROUP_ID`        | —                    | Optional group ID                                        |
+| `GITLAB_FEATURE_LABEL`   | `type::feature`      | Label identifying Feature issues                         |
+| `GITLAB_PBI_LABEL`       | `type::pbi`          | Label identifying PBI issues                             |
+| `GITLAB_TASK_LABEL`      | `type::task`         | Label identifying Task issues                            |
+| `GITLAB_STATUS_PREFIX`   | `status::`           | Scoped label prefix for status                           |
+| `GITLAB_PRIORITY_PREFIX` | `priority::`         | Scoped label prefix for priority                         |
+| `GITLAB_TEAM_PREFIX`     | `team::`             | Scoped label prefix for team assignment                  |
+| `GITLAB_PARENT_PREFIX`   | `parent::`           | Scoped label prefix linking child issues to parent IID   |
 
 ## REST API
 

@@ -1,4 +1,10 @@
-import type { AnyStatus, Priority, TaskStatus, WorkItemKind, WorkItemStatus } from '../types/domain';
+import type {
+  AnyStatus,
+  Priority,
+  TaskStatus,
+  WorkItemKind,
+  WorkItemStatus,
+} from '../types/domain';
 
 export interface SelectOption<T extends string = string> {
   value: T;

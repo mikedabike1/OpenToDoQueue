@@ -189,9 +189,9 @@ function renderStats() {
 
   const hasFilters = Boolean(
     state.filters.search.trim() ||
-      state.filters.status ||
-      state.filters.priority ||
-      state.filters.iteration
+    state.filters.status ||
+    state.filters.priority ||
+    state.filters.iteration
   );
   els.clearFiltersBtn.hidden = !hasFilters;
 }
@@ -267,7 +267,7 @@ function renderInlineEditor(kind, item, { isBoard = false } = {}) {
   const currentDesc =
     state.expandedTile?.descriptionDraft !== undefined
       ? state.expandedTile.descriptionDraft
-      : item.description ?? '';
+      : (item.description ?? '');
 
   if (stage === 'summary') {
     const isDirty = currentDesc !== (item.description ?? '');
@@ -336,7 +336,9 @@ const DRAG_HANDLE_HTML = `<span class="drag-handle" title="Drag to reorder" aria
 </span>`;
 
 function firstSentence(text) {
-  const cleaned = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const cleaned = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleaned) return '';
   const match = cleaned.match(/^.*?[.!?](?=\s|$)/);
   return match ? match[0] : cleaned;
@@ -382,9 +384,9 @@ function renderHierarchy() {
   const { features, standaloneTasks } = state.tree;
   const hasFilters = Boolean(
     state.filters.search.trim() ||
-      state.filters.status ||
-      state.filters.priority ||
-      state.filters.iteration
+    state.filters.status ||
+    state.filters.priority ||
+    state.filters.iteration
   );
 
   const { track, featuresPanel, pbisPanel, tasksPanel } = ensureDrillShell();
@@ -480,7 +482,7 @@ function renderHierarchy() {
   // Level 1: PBIs for selected Feature
   const activeFeature =
     state.selectedFeatureId !== null
-      ? features.find((f) => String(f.id) === String(state.selectedFeatureId)) ?? null
+      ? (features.find((f) => String(f.id) === String(state.selectedFeatureId)) ?? null)
       : null;
 
   if (!activeFeature) {
@@ -583,7 +585,7 @@ function renderHierarchy() {
   // Level 2: Tasks for selected PBI
   const activePbi =
     activeFeature && state.selectedPbiId !== null
-      ? activeFeature.pbis.find((p) => String(p.id) === String(state.selectedPbiId)) ?? null
+      ? (activeFeature.pbis.find((p) => String(p.id) === String(state.selectedPbiId)) ?? null)
       : null;
 
   if (!activeFeature || !activePbi) {
@@ -782,7 +784,8 @@ async function loadFieldOptions(field, query = '', listId = `opt-${field}`) {
 }
 
 function buildFieldsHtml({ kind, mode, item = null, defaults = {}, prefix = 'drawer' }) {
-  const v = (key, fallback = '') => (mode === 'edit' ? item?.[key] ?? fallback : defaults[key] ?? fallback);
+  const v = (key, fallback = '') =>
+    mode === 'edit' ? (item?.[key] ?? fallback) : (defaults[key] ?? fallback);
   const statusList = kind === 'task' ? TASK_STATUSES : FEATURE_STATUSES;
   const defaultStatus = kind === 'task' ? 'todo' : 'backlog';
   const idFor = (name) => `${prefix}-${name}`;
@@ -940,7 +943,8 @@ function openDrawer({ kind, mode, item = null, defaults = {} }) {
   clearDrawerError();
 
   const kindLabel = kind === 'pbi' ? 'PBI' : kind.charAt(0).toUpperCase() + kind.slice(1);
-  els.drawerKindBadge.textContent = mode === 'edit' && item?.key ? `${kindLabel} · ${item.key}` : kindLabel;
+  els.drawerKindBadge.textContent =
+    mode === 'edit' && item?.key ? `${kindLabel} · ${item.key}` : kindLabel;
   els.drawerKindBadge.className = `kind-pill ${kind}`;
   els.drawerTitle.textContent = mode === 'edit' ? `Edit ${kindLabel}` : `New ${kindLabel}`;
   els.drawerDeleteBtn.hidden = mode !== 'edit';
@@ -992,7 +996,7 @@ async function handleFormSubmit(event) {
 
   try {
     if (mode === 'create') {
-      const res = await api(endpointFor(kind), {
+      await api(endpointFor(kind), {
         method: 'POST',
         body: JSON.stringify(payload),
       });
@@ -1221,7 +1225,9 @@ document.getElementById('main-content').addEventListener('click', async (event) 
   if (inlineMore) {
     const kind = inlineMore.dataset.kind;
     const id = String(inlineMore.dataset.id);
-    const summaryTa = inlineMore.closest('[data-inline-container]')?.querySelector('[data-summary-textarea]');
+    const summaryTa = inlineMore
+      .closest('[data-inline-container]')
+      ?.querySelector('[data-summary-textarea]');
     const draft = summaryTa ? summaryTa.value : undefined;
     state.expandedTile = { kind, id, stage: 'full', descriptionDraft: draft };
     render();
@@ -1295,7 +1301,10 @@ document.getElementById('main-content').addEventListener('click', async (event) 
     return;
   }
 
-  if (event.target.closest('[data-inline-status]') || event.target.closest('[data-inline-container]')) {
+  if (
+    event.target.closest('[data-inline-status]') ||
+    event.target.closest('[data-inline-container]')
+  ) {
     return;
   }
 
@@ -1368,7 +1377,9 @@ document.getElementById('main-content').addEventListener('submit', async (event)
     await loadTree();
   } catch (err) {
     if (errEl) {
-      const validOptions = Array.isArray(err?.details?.validOptions) ? err.details.validOptions : [];
+      const validOptions = Array.isArray(err?.details?.validOptions)
+        ? err.details.validOptions
+        : [];
       const field = err?.details?.field ?? '';
       const chipsHtml =
         validOptions.length > 0 && field
@@ -1396,7 +1407,9 @@ document.getElementById('main-content').addEventListener('input', (event) => {
     if (state.expandedTile) {
       state.expandedTile.descriptionDraft = summaryTa.value;
     }
-    const actions = summaryTa.closest('[data-summary-form]')?.querySelector('[data-summary-actions]');
+    const actions = summaryTa
+      .closest('[data-summary-form]')
+      ?.querySelector('[data-summary-actions]');
     if (actions) {
       actions.hidden = summaryTa.value === (summaryTa.dataset.originalDesc ?? '');
     }
@@ -1489,7 +1502,9 @@ function getListForScope(scope) {
 }
 
 function clearDragIndicators() {
-  for (const el of document.querySelectorAll('.drill-tile.is-dragging, .drill-tile.drop-before, .drill-tile.drop-after')) {
+  for (const el of document.querySelectorAll(
+    '.drill-tile.is-dragging, .drill-tile.drop-before, .drill-tile.drop-after'
+  )) {
     el.classList.remove('is-dragging', 'drop-before', 'drop-after');
   }
 }
@@ -1548,7 +1563,11 @@ mainContentEl.addEventListener('drop', async (event) => {
   dragState = null;
   clearDragIndicators();
 
-  if (!targetTile || targetTile.dataset.dragScope !== current.scope || targetTile.dataset.dragId === current.id) {
+  if (
+    !targetTile ||
+    targetTile.dataset.dragScope !== current.scope ||
+    targetTile.dataset.dragId === current.id
+  ) {
     return;
   }
   event.preventDefault();

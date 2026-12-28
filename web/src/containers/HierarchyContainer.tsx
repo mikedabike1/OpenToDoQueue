@@ -81,9 +81,11 @@ export function HierarchyContainer({
   onDeleteItem,
   onReorder,
 }: HierarchyContainerProps) {
-  const [dragging, setDragging] = useState<{ kind: WorkItemKind; scope: string; id: string } | null>(
-    null
-  );
+  const [dragging, setDragging] = useState<{
+    kind: WorkItemKind;
+    scope: string;
+    id: string;
+  } | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     scope: string;
     id: string;
@@ -92,12 +94,12 @@ export function HierarchyContainer({
 
   const activeFeature =
     selectedFeatureId !== null
-      ? features.find((f) => String(f.id) === String(selectedFeatureId)) ?? null
+      ? (features.find((f) => String(f.id) === String(selectedFeatureId)) ?? null)
       : null;
 
   const activePbi =
     activeFeature && selectedPbiId !== null
-      ? activeFeature.pbis.find((p) => String(p.id) === String(selectedPbiId)) ?? null
+      ? (activeFeature.pbis.find((p) => String(p.id) === String(selectedPbiId)) ?? null)
       : null;
 
   const isExpanded = (kind: WorkItemKind, id: number | string) =>
@@ -116,11 +118,7 @@ export function HierarchyContainer({
     }
   };
 
-  const handleDragOver = (
-    scope: string,
-    id: number | string,
-    event: DragEvent<HTMLElement>
-  ) => {
+  const handleDragOver = (scope: string, id: number | string, event: DragEvent<HTMLElement>) => {
     if (!dragging || dragging.scope !== scope || dragging.id === String(id)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
@@ -144,11 +142,7 @@ export function HierarchyContainer({
     setDropTarget(null);
   };
 
-  const handleDrop = (
-    scope: string,
-    id: number | string,
-    event: DragEvent<HTMLElement>
-  ) => {
+  const handleDrop = (scope: string, id: number | string, event: DragEvent<HTMLElement>) => {
     if (!dragging || dragging.scope !== scope || dragging.id === String(id)) {
       handleDragEnd();
       return;
