@@ -34,10 +34,29 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
   const [selectedPbiId, setSelectedPbiId] = useState<string | number | null>(null);
   const [expandedTile, setExpandedTile] = useState<ExpandedTileState | null>(null);
 
+  const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(filters.search);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [filters.search]);
+
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, search: debouncedSearch }),
+    [filters, debouncedSearch]
+  );
+
   const refreshTree = useCallback(
-    async (activeFilters: FilterState = filters) => {
+    async (
+      activeFilters: FilterState = effectiveFilters,
+      { forceRefresh = false }: { forceRefresh?: boolean } = {}
+    ) => {
+      if (forceRefresh) setRefreshing(true);
       try {
-        const data = await fetchWorkspaceTree(activeFilters);
+        const data = await fetchWorkspaceTree(activeFilters, { refresh: forceRefresh });
         setTree(data);
         if (data.source) setSource(data.source);
         setLoadError(null);
@@ -71,16 +90,17 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
         setLoadError(msg);
       } finally {
         setLoading(false);
+        if (forceRefresh) setRefreshing(false);
       }
     },
-    [filters]
+    [effectiveFilters]
   );
 
   // Fetch-on-change: refreshTree is async and syncs React state with the remote server.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refreshTree(filters);
-  }, [filters, refreshTree]);
+    void refreshTree(effectiveFilters);
+  }, [effectiveFilters, refreshTree]);
 
   const updateFilter = useCallback(<K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
@@ -263,6 +283,7 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
     filters,
     hasFilters,
     loading,
+    refreshing,
     loadError,
     drillLevel,
     selectedFeatureId,

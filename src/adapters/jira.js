@@ -287,12 +287,29 @@ function matchesTransition(targetStatus, transition) {
 }
 
 export class JiraAdapter extends SourceOfTruthAdapter {
-  constructor({ config = JIRA_CONFIG, fetchImpl = globalThis.fetch } = {}) {
+  constructor({
+    config = JIRA_CONFIG,
+    fetchImpl = globalThis.fetch,
+    cacheTtlMs = undefined,
+    maxRetries = 3,
+    sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = {}) {
     const baseUrl = (config.baseUrl ?? '').replace(/\/+$/, '');
     const configured = Boolean(baseUrl && config.email && config.apiToken && config.projectKey);
     super({ type: 'jira', label: 'Jira', configured });
     this.config = { ...JIRA_CONFIG, ...config, baseUrl };
     this.fetchImpl = fetchImpl;
+    this.cacheTtlMs =
+      cacheTtlMs ?? (Number.isFinite(this.config.cacheTtlMs) ? this.config.cacheTtlMs : 15000);
+    this.maxRetries = maxRetries;
+    this.sleepImpl = sleepImpl;
+    this._issuesCache = null;
+    this._sprintsCache = null;
+  }
+
+  invalidateCache() {
+    this._issuesCache = null;
+    this._sprintsCache = null;
   }
 
   /** @returns {Record<string, any>} */
@@ -318,6 +335,17 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return `Basic ${token}`;
   }
 
+  computeRetryDelayMs(res, attempt) {
+    const retryAfter = res.headers?.get?.('retry-after');
+    if (retryAfter) {
+      const secs = Number(retryAfter);
+      if (Number.isFinite(secs) && secs >= 0) {
+        return Math.min(secs * 1000, 30000);
+      }
+    }
+    return Math.min(250 * 2 ** attempt, 8000);
+  }
+
   /**
    * @param {string} path
    * @param {{ method?: string, body?: any }} [options]
@@ -326,37 +354,52 @@ export class JiraAdapter extends SourceOfTruthAdapter {
   async request(path, { method = 'GET', body = undefined } = {}) {
     this.assertConfigured();
     const url = `${this.config.baseUrl}${path}`;
-    const res = await this.fetchImpl(url, {
-      method,
-      headers: {
-        Authorization: this.authHeader(),
-        Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
 
-    if (res.status === 204) return null;
-    const text = await res.text();
-    /** @type {any} */
-    let json = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
-    }
+    let attempt = 0;
+    while (true) {
+      const res = await this.fetchImpl(url, {
+        method,
+        headers: {
+          Authorization: this.authHeader(),
+          Accept: 'application/json',
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
 
-    if (!res.ok) {
-      const msg =
-        json?.errorMessages?.join('; ') ||
-        (json?.errors ? Object.values(json.errors).join('; ') : '') ||
-        `Jira API error (${res.status})`;
-      throw new ValidationError(
-        msg,
-        res.status === 404 ? 404 : res.status >= 400 && res.status < 500 ? res.status : 502
-      );
+      if (res.status === 429 && attempt < this.maxRetries) {
+        const delayMs = this.computeRetryDelayMs(res, attempt);
+        attempt += 1;
+        await this.sleepImpl(delayMs);
+        continue;
+      }
+
+      if (method !== 'GET' && !path.includes('/search/jql') && res.ok) {
+        this.invalidateCache();
+      }
+
+      if (res.status === 204) return null;
+      const text = await res.text();
+      /** @type {any} */
+      let json = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+
+      if (!res.ok) {
+        const msg =
+          json?.errorMessages?.join('; ') ||
+          (json?.errors ? Object.values(json.errors).join('; ') : '') ||
+          `Jira API error (${res.status})`;
+        throw new ValidationError(
+          msg,
+          res.status === 404 ? 404 : res.status >= 400 && res.status < 500 ? res.status : 502
+        );
+      }
+      return json;
     }
-    return json;
   }
 
   classifyKind(issue) {
@@ -445,7 +488,16 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     );
   }
 
-  async fetchBoardSprints() {
+  async fetchBoardSprints({ forceRefresh = false } = {}) {
+    if (
+      !forceRefresh &&
+      this.cacheTtlMs > 0 &&
+      this._sprintsCache &&
+      Date.now() < this._sprintsCache.expiresAt
+    ) {
+      return this._sprintsCache.data;
+    }
+
     let boardId = this.config.boardId;
     if (!boardId) {
       const boards = await this.request(
@@ -467,6 +519,10 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       if (page?.isLast === true || values.length < pageSize) break;
       startAt += values.length;
       if (allSprints.length >= 1000) break;
+    }
+
+    if (this.cacheTtlMs > 0) {
+      this._sprintsCache = { data: allSprints, expiresAt: Date.now() + this.cacheTtlMs };
     }
     return allSprints;
   }
@@ -691,7 +747,16 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     }
   }
 
-  async fetchProjectIssues() {
+  async fetchProjectIssues({ forceRefresh = false } = {}) {
+    if (
+      !forceRefresh &&
+      this.cacheTtlMs > 0 &&
+      this._issuesCache &&
+      Date.now() < this._issuesCache.expiresAt
+    ) {
+      return this._issuesCache.data;
+    }
+
     const jql = `project = "${this.config.projectKey}" ORDER BY created ASC`;
     const fields = [
       'summary',
@@ -733,12 +798,15 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       if (allIssues.length >= 2000) break;
     }
 
+    if (this.cacheTtlMs > 0) {
+      this._issuesCache = { data: allIssues, expiresAt: Date.now() + this.cacheTtlMs };
+    }
     return allIssues;
   }
 
   /** @param {Record<string, any>} [filters] */
   async getTree(filters = {}) {
-    const issues = await this.fetchProjectIssues();
+    const issues = await this.fetchProjectIssues({ forceRefresh: Boolean(filters.refresh) });
     /** @type {any[]} */
     const features = [];
     /** @type {any[]} */
