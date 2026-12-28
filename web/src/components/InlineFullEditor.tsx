@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { fetchFieldOptions } from '../api/client';
 import { normalizeWorkItemPayload } from '../logic/workspace';
 import type { AnyWorkItem, ApiError, Feature, FieldOption, WorkItemKind } from '../types/domain';
+import { CollaborationPanel } from './CollaborationPanel';
 import { WorkItemFields } from './WorkItemFields';
 
 interface InlineFullEditorProps {
@@ -25,6 +27,7 @@ function itemToFormValues(item: AnyWorkItem, descriptionOverride?: string): Reco
     assignee: item.assignee ?? '',
     team: item.team ?? '',
     iteration: item.iteration ?? '',
+    labels: Array.isArray(item.labels) ? item.labels.join(', ') : '',
   };
   if ('target_date' in item) {
     base.target_date = item.target_date ?? '';
@@ -62,8 +65,27 @@ export function InlineFullEditor({
   const [values, setValues] = useState<Record<string, string>>(() =>
     itemToFormValues(item, initialDescription)
   );
+  const [liveStatusOptions, setLiveStatusOptions] = useState<FieldOption[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    // Only request live transitions for items that have external workflow keys (e.g. Jira)
+    if (!item.external_url) return;
+    fetchFieldOptions('status', '', { kind, id: item.key })
+      .then((opts) => {
+        if (active && opts.some((o) => o.id !== undefined)) {
+          setLiveStatusOptions(opts);
+        }
+      })
+      .catch(() => {
+        // Fall back silently to static statuses
+      });
+    return () => {
+      active = false;
+    };
+  }, [item.external_url, item.key, kind]);
 
   const handleFieldChange = (name: string, value: string) => {
     setValues((prev) => ({ ...prev, [name]: value }));
@@ -75,6 +97,20 @@ export function InlineFullEditor({
     setSaving(true);
     try {
       const payload = normalizeWorkItemPayload(kind, values);
+
+      // Avoid overwriting rich remote descriptions (e.g. Jira ADF) when unchanged
+      if ((values.description ?? '') === (item.description ?? '')) {
+        delete payload.description;
+      }
+
+      // Send transition_id when a live workflow transition was selected
+      if (typeof values.status === 'string' && values.status.startsWith('transition:')) {
+        payload.transition_id = values.status.slice('transition:'.length);
+        delete payload.status;
+      } else if (values.status === item.status) {
+        delete payload.status;
+      }
+
       await onSave(payload);
     } catch (err) {
       setError(err as ApiError);
@@ -118,6 +154,7 @@ export function InlineFullEditor({
             values={values}
             features={features}
             fieldOptions={fieldOptions}
+            liveStatusOptions={liveStatusOptions}
             prefix={`inline-${kind}-${item.id}`}
             inlineLayout
             onChange={handleFieldChange}
@@ -126,14 +163,26 @@ export function InlineFullEditor({
         </div>
 
         <div className="inline-footer">
-          <button
-            type="button"
-            className="btn btn-danger btn-xs"
-            onClick={() => void onDelete()}
-            disabled={saving}
-          >
-            Delete
-          </button>
+          <div className="inline-footer-left">
+            <button
+              type="button"
+              className="btn btn-danger btn-xs"
+              onClick={() => void onDelete()}
+              disabled={saving}
+            >
+              Delete
+            </button>
+            {item.external_url && (
+              <a
+                className="btn btn-ghost btn-xs"
+                href={item.external_url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open source ↗
+              </a>
+            )}
+          </div>
           <div className="inline-footer-right">
             <button
               type="button"
@@ -149,6 +198,8 @@ export function InlineFullEditor({
           </div>
         </div>
       </form>
+
+      <CollaborationPanel kind={kind} itemId={item.id} />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { reorderItems } from '../logic/workspace';
 import type {
   AnyStatus,
   AnyWorkItem,
+  ApiError,
   DrillLevel,
   ExpandedTileState,
   FilterState,
@@ -12,13 +13,44 @@ import type {
   WorkItemKind,
 } from '../types/domain';
 
-const EMPTY_FILTERS: FilterState = { search: '', status: '', priority: '', iteration: '' };
+const EMPTY_FILTERS: FilterState = {
+  search: '',
+  status: '',
+  priority: '',
+  iteration: '',
+  assignee: '',
+  team: '',
+  label: '',
+};
+
+function readInitialNavState() {
+  const params = new URLSearchParams(window.location.search);
+  const feature = params.get('feature');
+  const pbi = params.get('pbi');
+  const item = params.get('item');
+  let expanded: ExpandedTileState | null = null;
+  if (item && item.includes(':')) {
+    const [rawKind, ...rest] = item.split(':');
+    const id = rest.join(':');
+    if (['feature', 'pbi', 'task'].includes(rawKind) && id) {
+      expanded = { kind: rawKind as WorkItemKind, id, stage: 'full' };
+    }
+  }
+  const drillLevel: DrillLevel = feature && pbi ? 2 : feature ? 1 : 0;
+  return {
+    featureId: feature || null,
+    pbiId: pbi || null,
+    drillLevel,
+    expanded,
+  };
+}
 
 interface UseWorkspaceOptions {
   showToast: (message: string, isError?: boolean) => void;
 }
 
 export function useWorkspace({ showToast }: UseWorkspaceOptions) {
+  const initialNav = useMemo(() => readInitialNavState(), []);
   const [tree, setTree] = useState<TreeResponse>({
     features: [],
     standaloneTasks: [],
@@ -29,15 +61,58 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [drillLevel, setDrillLevel] = useState<DrillLevel>(0);
-  const [selectedFeatureId, setSelectedFeatureId] = useState<string | number | null>(null);
-  const [selectedPbiId, setSelectedPbiId] = useState<string | number | null>(null);
-  const [expandedTile, setExpandedTile] = useState<ExpandedTileState | null>(null);
+  const [drillLevel, setDrillLevel] = useState<DrillLevel>(initialNav.drillLevel);
+  const [selectedFeatureId, setSelectedFeatureId] = useState<string | number | null>(
+    initialNav.featureId
+  );
+  const [selectedPbiId, setSelectedPbiId] = useState<string | number | null>(initialNav.pbiId);
+  const [expandedTile, setExpandedTile] = useState<ExpandedTileState | null>(initialNav.expanded);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (selectedFeatureId !== null && drillLevel >= 1) {
+      params.set('feature', String(selectedFeatureId));
+    } else {
+      params.delete('feature');
+    }
+    if (selectedPbiId !== null && drillLevel >= 2) {
+      params.set('pbi', String(selectedPbiId));
+    } else {
+      params.delete('pbi');
+    }
+    if (expandedTile) {
+      params.set('item', `${expandedTile.kind}:${expandedTile.id}`);
+    } else {
+      params.delete('item');
+    }
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [drillLevel, expandedTile, selectedFeatureId, selectedPbiId]);
+
+  const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(filters.search);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [filters.search]);
+
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, search: debouncedSearch }),
+    [filters, debouncedSearch]
+  );
 
   const refreshTree = useCallback(
-    async (activeFilters: FilterState = filters) => {
+    async (
+      activeFilters: FilterState = effectiveFilters,
+      { forceRefresh = false }: { forceRefresh?: boolean } = {}
+    ) => {
+      if (forceRefresh) setRefreshing(true);
       try {
-        const data = await fetchWorkspaceTree(activeFilters);
+        const data = await fetchWorkspaceTree(activeFilters, { refresh: forceRefresh });
         setTree(data);
         if (data.source) setSource(data.source);
         setLoadError(null);
@@ -71,16 +146,17 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
         setLoadError(msg);
       } finally {
         setLoading(false);
+        if (forceRefresh) setRefreshing(false);
       }
     },
-    [filters]
+    [effectiveFilters]
   );
 
   // Fetch-on-change: refreshTree is async and syncs React state with the remote server.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refreshTree(filters);
-  }, [filters, refreshTree]);
+    void refreshTree(effectiveFilters);
+  }, [effectiveFilters, refreshTree]);
 
   const updateFilter = useCallback(<K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
@@ -91,7 +167,16 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
   }, []);
 
   const hasFilters = useMemo(
-    () => Boolean(filters.search.trim() || filters.status || filters.priority || filters.iteration),
+    () =>
+      Boolean(
+        filters.search.trim() ||
+        filters.status ||
+        filters.priority ||
+        filters.iteration ||
+        filters.assignee ||
+        filters.team ||
+        filters.label
+      ),
     [filters]
   );
 
@@ -165,7 +250,14 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
         showToast(`${keyLabel ?? kind} → ${status.replaceAll('_', ' ')}`);
         await refreshTree();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Status update failed.', true);
+        const apiErr = err as ApiError;
+        const validOptions = apiErr?.details?.validOptions ?? [];
+        const baseMsg = err instanceof Error ? err.message : 'Status update failed.';
+        const hint =
+          validOptions.length > 0 && !baseMsg.includes(validOptions[0])
+            ? ` Valid options: ${validOptions.join(', ')}`
+            : '';
+        showToast(`${baseMsg}${hint}`, true);
       }
     },
     [refreshTree, showToast]
@@ -238,8 +330,14 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
 
       if (changed.length > 0) {
         try {
+          const rankPatch = dropAfter ? { rank_after: targetId } : { rank_before: targetId };
           await Promise.all(
-            changed.map((entry) => updateWorkItem(kind, entry.id, { sort_order: entry.sort_order }))
+            changed.map((entry) =>
+              updateWorkItem(kind, entry.id, {
+                sort_order: entry.sort_order,
+                ...(String(entry.id) === String(draggedId) ? rankPatch : {}),
+              })
+            )
           );
           showToast('Reordered items.');
         } catch (err) {
@@ -257,6 +355,7 @@ export function useWorkspace({ showToast }: UseWorkspaceOptions) {
     filters,
     hasFilters,
     loading,
+    refreshing,
     loadError,
     drillLevel,
     selectedFeatureId,

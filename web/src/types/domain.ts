@@ -46,6 +46,26 @@ export interface BaseWorkItem {
   sort_order: number;
   created_at?: string;
   updated_at?: string;
+  external_url?: string;
+  issue_type?: string;
+  labels?: string[];
+  components?: string[];
+}
+
+export interface CommentItem {
+  id: string | number;
+  item_id?: string | number;
+  author: string;
+  body: string;
+  created_at: string;
+}
+
+export interface IssueLinkItem {
+  id?: string;
+  type: string;
+  direction: 'inward' | 'outward';
+  targetKey: string;
+  targetTitle?: string;
 }
 
 export interface Task extends BaseWorkItem {
@@ -93,6 +113,8 @@ export interface WorkspaceStats {
   tasks: { total: number; done: number; inProgress: number; blocked: number; standalone: number };
   iterations: string[];
   teams: string[];
+  assignees?: string[];
+  labels?: string[];
 }
 
 export interface SourceMetadata {
@@ -114,6 +136,9 @@ export interface FilterState {
   status: string;
   priority: string;
   iteration: string;
+  assignee: string;
+  team: string;
+  label: string;
 }
 
 export interface ExpandedTileState {

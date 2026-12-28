@@ -27,9 +27,12 @@ export const JIRA_CONFIG = {
   featureIssueType: process.env.JIRA_FEATURE_ISSUE_TYPE ?? 'Epic',
   pbiIssueType: process.env.JIRA_PBI_ISSUE_TYPE ?? 'Story',
   taskIssueType: process.env.JIRA_TASK_ISSUE_TYPE ?? 'Sub-task',
+  standaloneTaskIssueType: process.env.JIRA_STANDALONE_TASK_ISSUE_TYPE ?? 'Task',
   sprintField: process.env.JIRA_SPRINT_FIELD ?? 'customfield_10020',
   teamField: process.env.JIRA_TEAM_FIELD ?? 'customfield_10001',
   storyPointsField: process.env.JIRA_STORY_POINTS_FIELD ?? 'customfield_10016',
+  acceptanceCriteriaField: process.env.JIRA_ACCEPTANCE_CRITERIA_FIELD ?? '',
+  cacheTtlMs: Number.parseInt(process.env.JIRA_CACHE_TTL_MS ?? '15000', 10),
 };
 
 export const GITLAB_CONFIG = {
