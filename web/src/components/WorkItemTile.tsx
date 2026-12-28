@@ -1,7 +1,14 @@
 import type { DragEvent, ReactNode } from 'react';
 import { firstSentence } from '../logic/workspace';
 import type { AnyStatus, AnyWorkItem, WorkItemKind } from '../types/domain';
-import { ArrowRightIcon, DragHandle, ProgressBar, StatusSelect, UrgencyDot, WorkItemMetaPills } from './MetaBadges';
+import {
+  ArrowRightIcon,
+  DragHandle,
+  ProgressBar,
+  StatusSelect,
+  UrgencyDot,
+  WorkItemMetaPills,
+} from './MetaBadges';
 
 interface WorkItemTileProps {
   kind: WorkItemKind;
@@ -80,11 +87,7 @@ export function WorkItemTile({
       onDrop={onDrop}
     >
       <div className="tile-header-row">
-        <div
-          className="tile-body"
-          aria-expanded={expanded}
-          onClick={onToggleExpand}
-        >
+        <div className="tile-body" aria-expanded={expanded} onClick={onToggleExpand}>
           <div className="tile-top-row">
             <DragHandle />
             {kind === 'task' && onToggleTaskDone && (

@@ -37,7 +37,12 @@ export function WorkItemFields({
   const statuses: Array<{ value: string; label: string }> = hasLiveTransitions
     ? [
         ...(staticStatuses.find((s) => s.value === values.status)
-          ? [{ value: values.status, label: `${staticStatuses.find((s) => s.value === values.status)!.label} (current)` }]
+          ? [
+              {
+                value: values.status,
+                label: `${staticStatuses.find((s) => s.value === values.status)!.label} (current)`,
+              },
+            ]
           : []),
         ...liveStatusOptions.map((opt) => ({
           value: `transition:${opt.id ?? opt.value}`,

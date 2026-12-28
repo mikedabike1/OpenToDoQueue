@@ -138,7 +138,8 @@ export function seedDatabase(db) {
       },
       {
         title: 'REST API for backlog CRUD',
-        description: 'Expose validated JSON endpoints for creating, updating, and removing work items.',
+        description:
+          'Expose validated JSON endpoints for creating, updating, and removing work items.',
         acceptance_criteria:
           '- /api/tree returns nested hierarchy with rollup metrics\n- Validation returns 400 with actionable error messages',
         status: 'in_progress',
@@ -186,7 +187,8 @@ export function seedDatabase(db) {
     [
       {
         title: 'Collapsible hierarchy tree view',
-        description: 'Scan Features, expand child PBIs, and inspect task progress rollups in one place.',
+        description:
+          'Scan Features, expand child PBIs, and inspect task progress rollups in one place.',
         acceptance_criteria:
           '- Inline status dropdowns update immediately\n- Progress bars reflect completed child tasks',
         status: 'in_progress',
@@ -218,7 +220,8 @@ export function seedDatabase(db) {
       },
       {
         title: 'Task board grouped by status',
-        description: 'Switch between the hierarchy outline and a status board for daily task execution.',
+        description:
+          'Switch between the hierarchy outline and a status board for daily task execution.',
         acceptance_criteria:
           '- Shows To Do, In Progress, Blocked, and Done columns\n- Clicking any card opens the detail editor',
         status: 'planned',

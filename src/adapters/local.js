@@ -37,11 +37,24 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
     this.db = db ?? openDatabase(dbPath);
   }
 
+  /** @returns {Record<string, any>} */
   getMetadata() {
     return {
       ...super.getMetadata(),
       database: this.dbPath,
     };
+  }
+
+  /**
+   * @param {string} sql query returning a single `max_order` column
+   * @param {...any} params
+   * @returns {number}
+   */
+  maxSortOrder(sql, ...params) {
+    const row = /** @type {{ max_order: number } | undefined} */ (
+      /** @type {unknown} */ (this.db.prepare(sql).get(...params))
+    );
+    return row?.max_order ?? -1;
   }
 
   assertExists(table, id, label) {
@@ -51,27 +64,22 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
     }
   }
 
+  /** @param {{ field?: string, query?: string, kind?: string, id?: string }} [params] */
   async searchOptions({ field, query = '', kind = '' } = {}) {
-    const q = String(query ?? '').trim().toLowerCase();
+    const q = String(query ?? '')
+      .trim()
+      .toLowerCase();
     const filterByQuery = (items) =>
       q
         ? items.filter(
-            (opt) =>
-              opt.value.toLowerCase().includes(q) ||
-              opt.label.toLowerCase().includes(q)
+            (opt) => opt.value.toLowerCase().includes(q) || opt.label.toLowerCase().includes(q)
           )
         : items;
 
     if (field === 'status') {
       const list =
-        kind === 'task'
-          ? TASK_STATUSES
-          : kind === 'pbi'
-            ? PBI_STATUSES
-            : FEATURE_STATUSES;
-      return filterByQuery(
-        list.map((value) => ({ value, label: STATUS_LABELS[value] ?? value }))
-      );
+        kind === 'task' ? TASK_STATUSES : kind === 'pbi' ? PBI_STATUSES : FEATURE_STATUSES;
+      return filterByQuery(list.map((value) => ({ value, label: STATUS_LABELS[value] ?? value })));
     }
 
     if (field === 'priority') {
@@ -97,9 +105,7 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
            ORDER BY LOWER(${field}) ASC`
         )
         .all();
-      return filterByQuery(
-        rows.map((r) => ({ value: r.val, label: r.val }))
-      );
+      return filterByQuery(rows.map((r) => ({ value: r.val, label: r.val })));
     }
 
     throw new ValidationError(
@@ -115,9 +121,7 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
 
   // ---------------- FEATURES ----------------
   async listFeatures() {
-    return this.db
-      .prepare('SELECT * FROM features ORDER BY sort_order ASC, id ASC')
-      .all();
+    return this.db.prepare('SELECT * FROM features ORDER BY sort_order ASC, id ASC').all();
   }
 
   async getFeature(rawId) {
@@ -139,9 +143,9 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
 
   async createFeature(data) {
     const now = nowIso();
-    const maxOrder = this.db
-      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM features')
-      .get().max_order;
+    const maxOrder = this.maxSortOrder(
+      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM features'
+    );
 
     const info = this.db
       .prepare(
@@ -206,9 +210,10 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
     const featureId = parseId(data.feature_id, 'feature_id');
     this.assertExists('features', featureId, 'Parent feature');
     const now = nowIso();
-    const maxOrder = this.db
-      .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM pbis WHERE feature_id = ?')
-      .get(featureId).max_order;
+    const maxOrder = this.maxSortOrder(
+      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM pbis WHERE feature_id = ?',
+      featureId
+    );
 
     const info = this.db
       .prepare(
@@ -279,23 +284,21 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
   }
 
   async createTask(data) {
-    const pbiId = data.pbi_id === null || data.pbi_id === undefined ? null : parseId(data.pbi_id, 'pbi_id');
+    const pbiId =
+      data.pbi_id === null || data.pbi_id === undefined ? null : parseId(data.pbi_id, 'pbi_id');
     if (pbiId !== null) {
       this.assertExists('pbis', pbiId, 'Parent PBI');
     }
     const now = nowIso();
     const maxOrder =
       pbiId === null
-        ? this.db
-            .prepare(
-              'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id IS NULL'
-            )
-            .get().max_order
-        : this.db
-            .prepare(
-              'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id = ?'
-            )
-            .get(pbiId).max_order;
+        ? this.maxSortOrder(
+            'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id IS NULL'
+          )
+        : this.maxSortOrder(
+            'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id = ?',
+            pbiId
+          );
 
     const info = this.db
       .prepare(

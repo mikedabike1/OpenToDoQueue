@@ -1,11 +1,11 @@
-import {
-  FEATURE_STATUSES,
-  PBI_STATUSES,
-  PRIORITIES,
-  TASK_STATUSES,
-} from './config.js';
+import { FEATURE_STATUSES, PBI_STATUSES, PRIORITIES, TASK_STATUSES } from './config.js';
 
 export class ValidationError extends Error {
+  /**
+   * @param {string} message
+   * @param {number} [statusCode]
+   * @param {any} [details]
+   */
   constructor(message, statusCode = 400, details = null) {
     super(message);
     this.name = 'ValidationError';

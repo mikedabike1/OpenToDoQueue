@@ -12,7 +12,9 @@ export function createAdapter({
   gitlab = GITLAB_CONFIG,
   fetchImpl = globalThis.fetch,
 } = {}) {
-  const normalized = String(source ?? 'local').trim().toLowerCase();
+  const normalized = String(source ?? 'local')
+    .trim()
+    .toLowerCase();
 
   switch (normalized) {
     case 'local':

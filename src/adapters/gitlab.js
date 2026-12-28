@@ -31,6 +31,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     this.fetchImpl = fetchImpl;
   }
 
+  /** @returns {Record<string, any>} */
   getMetadata() {
     return {
       ...super.getMetadata(),
@@ -52,6 +53,11 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     return `/api/v4/projects/${encodeURIComponent(this.config.projectId)}`;
   }
 
+  /**
+   * @param {string} path
+   * @param {{ method?: string, body?: any }} [options]
+   * @returns {Promise<any>}
+   */
   async request(path, { method = 'GET', body = undefined } = {}) {
     this.assertConfigured();
     const url = `${this.config.baseUrl}${path}`;
@@ -67,6 +73,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
 
     if (res.status === 204) return null;
     const text = await res.text();
+    /** @type {any} */
     let json = null;
     try {
       json = text ? JSON.parse(text) : null;
@@ -103,7 +110,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     const team = getScopedLabel(labels, this.config.teamPrefix);
     const parentIid = getScopedLabel(labels, this.config.parentPrefix);
     const assigneeObj = issue.assignees?.[0] ?? issue.assignee ?? null;
-    const assignee = assigneeObj ? assigneeObj.name ?? assigneeObj.username ?? '' : '';
+    const assignee = assigneeObj ? (assigneeObj.name ?? assigneeObj.username ?? '') : '';
     const iteration = issue.iteration?.title ?? issue.milestone?.title ?? '';
 
     const common = {
@@ -152,9 +159,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     const list = Array.isArray(users) ? users : [];
     const target = assignee.trim().toLowerCase();
     const exact = list.find(
-      (u) =>
-        (u.username ?? '').toLowerCase() === target ||
-        (u.name ?? '').toLowerCase() === target
+      (u) => (u.username ?? '').toLowerCase() === target || (u.name ?? '').toLowerCase() === target
     );
     if (exact?.id) return [exact.id];
     if (list.length === 1 && list[0]?.id) return [list[0].id];
@@ -171,9 +176,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
 
   async fetchProjectMilestones(search = '') {
     const query = search ? `&search=${encodeURIComponent(search)}` : '';
-    const milestones = await this.request(
-      `${this.projectPath()}/milestones?per_page=50${query}`
-    );
+    const milestones = await this.request(`${this.projectPath()}/milestones?per_page=50${query}`);
     return Array.isArray(milestones) ? milestones : [];
   }
 
@@ -220,17 +223,22 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
   }
 
   async searchTeamOptions(query) {
-    const labels = (await this.request(
-      `${this.projectPath()}/labels?search=${encodeURIComponent(this.config.teamPrefix)}&per_page=100`
-    )) ?? [];
+    const labels =
+      (await this.request(
+        `${this.projectPath()}/labels?search=${encodeURIComponent(this.config.teamPrefix)}&per_page=100`
+      )) ?? [];
     const teams = (Array.isArray(labels) ? labels : [])
       .map((l) => l.name ?? '')
       .filter((name) => name.startsWith(this.config.teamPrefix))
       .map((name) => name.slice(this.config.teamPrefix.length))
       .filter(Boolean);
-    return filterOptionsByQuery(teams.map((t) => ({ value: t, label: t })), query);
+    return filterOptionsByQuery(
+      teams.map((t) => ({ value: t, label: t })),
+      query
+    );
   }
 
+  /** @param {{ field?: string, query?: string, kind?: string, id?: string }} [params] */
   async searchOptions({ field, query = '', kind = '' } = {}) {
     const handlers = {
       assignee: () => this.searchAssigneeOptions(query),
@@ -310,10 +318,14 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     return (await this.request(`${this.projectPath()}/issues?state=all&per_page=100`)) ?? [];
   }
 
+  /** @param {Record<string, any>} [filters] */
   async getTree(filters = {}) {
     const issues = await this.fetchIssues();
+    /** @type {any[]} */
     const features = [];
+    /** @type {any[]} */
     const pbis = [];
+    /** @type {any[]} */
     const tasks = [];
 
     for (const issue of issues) {
@@ -364,6 +376,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     return { deleted: true, id };
   }
 
+  /** @param {{ featureId?: any }} [options] */
   async listPbis({ featureId = null } = {}) {
     const issues = await this.fetchIssues();
     const pbis = issues
@@ -403,6 +416,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     return { deleted: true, id };
   }
 
+  /** @param {{ pbiId?: any }} [options] */
   async listTasks({ pbiId = undefined } = {}) {
     const issues = await this.fetchIssues();
     const tasks = issues
