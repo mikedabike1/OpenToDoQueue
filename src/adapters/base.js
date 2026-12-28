@@ -186,6 +186,54 @@ export class SourceOfTruthAdapter {
     throw new Error(`${this.constructor.name} must implement deleteTask()`);
   }
 
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @returns {Promise<any>}
+   */
+  async listComments(_kind, _id) {
+    return [];
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @param {any} _body
+   * @returns {Promise<any>}
+   */
+  async addComment(_kind, _id, _body) {
+    throw new Error(`${this.constructor.name} does not support adding comments.`);
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @returns {Promise<any>}
+   */
+  async listIssueLinks(_kind, _id) {
+    return [];
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @param {any} _data
+   * @returns {Promise<any>}
+   */
+  async addIssueLink(_kind, _id, _data) {
+    throw new Error(`${this.constructor.name} does not support creating issue links.`);
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @param {any} _linkId
+   * @returns {Promise<any>}
+   */
+  async removeIssueLink(_kind, _id, _linkId) {
+    throw new Error(`${this.constructor.name} does not support deleting issue links.`);
+  }
+
   async close() {
     // Optional cleanup hook
   }
