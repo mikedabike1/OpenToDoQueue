@@ -29,6 +29,8 @@ function serveStatic(req, res, url) {
     return;
   }
 
+  // `resolved` is confined to PUBLIC_DIR by the traversal check above.
+  /* eslint-disable security/detect-non-literal-fs-filename */
   let filePath = resolved;
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     if (!path.extname(reqPath)) {
@@ -51,6 +53,7 @@ function serveStatic(req, res, url) {
     return;
   }
   fs.createReadStream(filePath).pipe(res);
+  /* eslint-enable security/detect-non-literal-fs-filename */
 }
 
 export function createAppServer({
@@ -81,7 +84,7 @@ export function createAppServer({
     void adapter.close();
   });
 
-  return { server, adapter, db: adapter.db ?? null };
+  return { server, adapter, db: /** @type {any} */ (adapter).db ?? null };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
