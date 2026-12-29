@@ -1,3 +1,4 @@
+import { handleAgentRoute, resolveTaskParentContext } from './agent/routes.js';
 import { nowIso } from './db.js';
 import {
   ValidationError,
@@ -94,6 +95,12 @@ const RESOURCE_CONFIGS = [
   },
 ];
 
+async function syncTaskAgentLifecycle(adapter, agentManager, prevTask, nextTask) {
+  if (!agentManager || !nextTask) return;
+  const parentContext = await resolveTaskParentContext(adapter, nextTask);
+  agentManager.handleTaskLifecycle(prevTask, nextTask, parentContext);
+}
+
 async function handleGetOptions(res, url, adapter) {
   const field = (url.searchParams.get('field') ?? '').trim().toLowerCase();
   if (!field) {
@@ -123,25 +130,24 @@ async function handleGetTree(res, url, adapter) {
   return sendJson(res, 200, { ...tree, source: adapter.getMetadata() });
 }
 
-async function handleResourceRequest(req, res, url, method, adapter, config) {
-  if (url.pathname === config.basePath) {
-    if (method === 'GET') {
-      const items = await config.list(adapter, url);
-      return sendJson(res, 200, { [config.listKey]: items });
-    }
-    if (method === 'POST') {
-      const body = await readJsonBody(req);
-      const data = config.validate(body, { partial: false });
-      const created = await config.create(adapter, data);
-      return sendJson(res, 201, { [config.itemKey]: created });
-    }
-    return false;
+async function handleCollectionRoute(req, res, url, method, adapter, config, agentManager) {
+  if (method === 'GET') {
+    const items = await config.list(adapter, url);
+    return sendJson(res, 200, { [config.listKey]: items });
   }
+  if (method === 'POST') {
+    const body = await readJsonBody(req);
+    const data = config.validate(body, { partial: false });
+    const created = await config.create(adapter, data);
+    if (config.itemKey === 'task') {
+      await syncTaskAgentLifecycle(adapter, agentManager, null, created);
+    }
+    return sendJson(res, 201, { [config.itemKey]: created });
+  }
+  return false;
+}
 
-  const match = url.pathname.match(config.pattern);
-  if (!match) return false;
-
-  const id = decodeURIComponent(match[1]);
+async function handleItemRoute(req, res, method, adapter, config, id, agentManager) {
   if (method === 'GET') {
     const item = await config.get(adapter, id);
     return sendJson(res, 200, { [config.itemKey]: item });
@@ -149,14 +155,34 @@ async function handleResourceRequest(req, res, url, method, adapter, config) {
   if (method === 'PATCH') {
     const body = await readJsonBody(req);
     const data = config.validate(body, { partial: true });
+    const prevTask =
+      config.itemKey === 'task' && agentManager && data.status !== undefined
+        ? await adapter.getTask(id)
+        : null;
     const updated = await config.update(adapter, id, data);
+    if (config.itemKey === 'task') {
+      await syncTaskAgentLifecycle(adapter, agentManager, prevTask, updated);
+    }
     return sendJson(res, 200, { [config.itemKey]: updated });
   }
   if (method === 'DELETE') {
     const result = await config.remove(adapter, id);
+    if (config.itemKey === 'task' && agentManager) {
+      agentManager.handleTaskDeleted(id);
+    }
     return sendJson(res, 200, result);
   }
   return false;
+}
+
+async function handleResourceRequest(req, res, url, method, adapter, config, agentManager) {
+  if (url.pathname === config.basePath) {
+    return handleCollectionRoute(req, res, url, method, adapter, config, agentManager);
+  }
+  const match = url.pathname.match(config.pattern);
+  if (!match) return false;
+  const id = decodeURIComponent(match[1]);
+  return handleItemRoute(req, res, method, adapter, config, id, agentManager);
 }
 
 function handleApiError(res, err) {
@@ -225,7 +251,14 @@ async function handleSubRouteRequest(req, res, url, method, adapter) {
   return false;
 }
 
-export async function handleApiRequest(req, res, url, adapter) {
+/**
+ * @param {any} req
+ * @param {any} res
+ * @param {URL} url
+ * @param {any} adapter
+ * @param {any} [agentManager]
+ */
+export async function handleApiRequest(req, res, url, adapter, agentManager = null) {
   const method = req.method ?? 'GET';
   const pathname = url.pathname;
 
@@ -247,11 +280,25 @@ export async function handleApiRequest(req, res, url, adapter) {
       return await handleGetTree(res, url, adapter);
     }
 
+    const agentHandled = await handleAgentRoute(req, res, url, adapter, agentManager, {
+      sendJson,
+      readJsonBody,
+    });
+    if (agentHandled !== false) return agentHandled;
+
     const subHandled = await handleSubRouteRequest(req, res, url, method, adapter);
     if (subHandled !== false) return subHandled;
 
     for (const config of RESOURCE_CONFIGS) {
-      const handled = await handleResourceRequest(req, res, url, method, adapter, config);
+      const handled = await handleResourceRequest(
+        req,
+        res,
+        url,
+        method,
+        adapter,
+        config,
+        agentManager
+      );
       if (handled !== false) return handled;
     }
 
