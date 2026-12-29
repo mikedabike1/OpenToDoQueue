@@ -2,11 +2,10 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
-import { resizeAgentSession, sendAgentInput } from '../api/client';
+import type { AgentSessionClient } from '../agent-client';
 import { isAgentStageStatus } from '../logic/constants';
 import type {
   AnyStatus,
-  AgentSessionSnapshot,
   AgentSessionSummary,
   Feature,
   FieldOption,
@@ -19,6 +18,7 @@ import { StatusSelect } from './MetaBadges';
 interface AgentTerminalModalProps {
   task: TaskWithContext;
   session?: AgentSessionSummary;
+  client: AgentSessionClient;
   initialTab?: 'terminal' | 'details';
   features: Feature[];
   fieldOptions: Record<string, FieldOption[]>;
@@ -54,6 +54,7 @@ function stateBadgeText(session: AgentSessionSummary | null | undefined): string
 export function AgentTerminalModal({
   task,
   session,
+  client,
   initialTab = 'terminal',
   features,
   fieldOptions,
@@ -67,28 +68,11 @@ export function AgentTerminalModal({
   onClose,
 }: AgentTerminalModalProps) {
   const [activeTab, setActiveTab] = useState<'terminal' | 'details'>(initialTab);
-  const [liveSession, setLiveSession] = useState<AgentSessionSummary | null>(session ?? null);
   const [busyAction, setBusyAction] = useState(false);
 
   const termContainerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
-  const autoStartedRef = useRef(false);
-  const inputQueueRef = useRef('');
-  const flushingRef = useRef(false);
-  const taskStatusRef = useRef(task.status);
-  const onStartSessionRef = useRef(onStartSession);
-
-  const [prevSessionProp, setPrevSessionProp] = useState(session);
-  if (session !== prevSessionProp) {
-    setPrevSessionProp(session);
-    if (session) setLiveSession(session);
-  }
-
-  useEffect(() => {
-    taskStatusRef.current = task.status;
-    onStartSessionRef.current = onStartSession;
-  }, [task.status, onStartSession]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -101,25 +85,10 @@ export function AgentTerminalModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const enqueueInput = (taskId: number | string, chunk: string) => {
-    inputQueueRef.current += chunk;
-    if (flushingRef.current) return;
-    flushingRef.current = true;
-
-    const drain = async () => {
-      while (inputQueueRef.current.length > 0) {
-        const payload = inputQueueRef.current;
-        inputQueueRef.current = '';
-        try {
-          await sendAgentInput(taskId, payload);
-        } catch {
-          // Ignore transient write error if session exited
-        }
-      }
-      flushingRef.current = false;
-    };
-    void drain();
-  };
+  // Keep per-task SSE stream open while the modal is mounted, independent of activeTab.
+  useEffect(() => {
+    return client.retainTaskStream(task.id, task.status);
+  }, [client, task.id, task.status]);
 
   useEffect(() => {
     if (activeTab !== 'terminal') return;
@@ -169,16 +138,14 @@ export function AgentTerminalModal({
     const syncSize = () => {
       try {
         fitAddon.fit();
-        if (term.cols >= 10 && term.rows >= 5) {
-          void resizeAgentSession(task.id, term.cols, term.rows).catch(() => {});
-        }
+        void client.resizeSession(task.id, term.cols, term.rows).catch(() => {});
       } catch {
         // Ignore fit before layout settles
       }
     };
 
     const dataDisposable = term.onData((data) => {
-      enqueueInput(task.id, data);
+      client.enqueueInput(task.id, data);
     });
 
     let resizeTimer: number | null = null;
@@ -188,80 +155,40 @@ export function AgentTerminalModal({
     });
     observer.observe(container);
 
-    const streamUrl = `/api/agent/sessions/${encodeURIComponent(String(task.id))}/stream`;
-    const source = new EventSource(streamUrl);
-
-    source.addEventListener('snapshot', (event) => {
-      try {
-        const snap = JSON.parse((event as MessageEvent).data) as AgentSessionSnapshot;
+    const detach = client.attachTerminal(task.id, {
+      onSnapshot: (snap) => {
         term.reset();
         if (snap.buffer) {
           term.write(snap.buffer);
-        }
-        setLiveSession(snap.session);
-        syncSize();
-
-        if (
-          !snap.session &&
-          !snap.buffer &&
-          !autoStartedRef.current &&
-          isAgentStageStatus(taskStatusRef.current)
-        ) {
-          autoStartedRef.current = true;
-          void onStartSessionRef.current({ stage: taskStatusRef.current });
-        } else if (!snap.session && !snap.buffer) {
+        } else if (!snap.session) {
           term.writeln('\x1b[2mNo agent session has been started for this ticket yet.\x1b[0m');
           term.writeln(
             '\x1b[2mMove the ticket to In Planning, Implementation, or Ready for Review (or click Start Session above).\x1b[0m'
           );
         }
-      } catch {
-        // Ignore malformed snapshot
-      }
-    });
-
-    source.addEventListener('output', (event) => {
-      try {
-        const payload = JSON.parse((event as MessageEvent).data) as { data?: string };
-        if (payload.data) {
-          term.write(payload.data);
-        }
-      } catch {
-        // Ignore malformed output event
-      }
-    });
-
-    source.addEventListener('state', (event) => {
-      try {
-        const payload = JSON.parse((event as MessageEvent).data) as {
-          session?: AgentSessionSummary;
-        };
-        if (payload.session) {
-          setLiveSession(payload.session);
-          syncSize();
-        }
-      } catch {
-        // Ignore malformed state event
-      }
+        syncSize();
+      },
+      onOutput: (chunk) => {
+        term.write(chunk);
+      },
     });
 
     return () => {
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       observer.disconnect();
-      source.close();
+      detach();
       dataDisposable.dispose();
       term.dispose();
       terminalRef.current = null;
       fitAddonRef.current = null;
     };
-  }, [activeTab, task.id]);
+  }, [activeTab, client, task.id]);
 
   const handleRestart = async (forceFresh: boolean) => {
     setBusyAction(true);
     try {
       const stage = isAgentStageStatus(task.status) ? task.status : 'implementation';
-      const started = await onStartSession({ forceFresh, stage });
-      setLiveSession(started);
+      await onStartSession({ forceFresh, stage });
       terminalRef.current?.focus();
     } finally {
       setBusyAction(false);
@@ -271,19 +198,18 @@ export function AgentTerminalModal({
   const handleStop = async () => {
     setBusyAction(true);
     try {
-      const stopped = await onStopSession();
-      if (stopped) setLiveSession(stopped);
+      await onStopSession();
     } finally {
       setBusyAction(false);
     }
   };
 
   const sendQuickResponse = (payload: string) => {
-    enqueueInput(task.id, payload);
+    client.enqueueInput(task.id, payload);
     terminalRef.current?.focus();
   };
 
-  const currentState = liveSession?.state ?? 'none';
+  const currentState = session?.state ?? 'none';
 
   return (
     <div className="terminal-modal-backdrop" onClick={onClose}>
@@ -301,11 +227,11 @@ export function AgentTerminalModal({
               <StatusSelect kind="task" value={task.status} onChange={onStatusChange} />
               <span className={`session-pill session-pill-${currentState}`}>
                 <span className="session-dot" aria-hidden="true" />
-                {stateBadgeText(liveSession)}
+                {stateBadgeText(session)}
               </span>
-              {liveSession?.sessionName && (
+              {session?.sessionName && (
                 <span className="meta-pill" title="Agent session name">
-                  {liveSession.sessionName}
+                  {session.sessionName}
                 </span>
               )}
             </div>
@@ -337,7 +263,7 @@ export function AgentTerminalModal({
 
             {activeTab === 'terminal' && (
               <div className="terminal-action-btns">
-                {liveSession?.active ? (
+                {session?.active ? (
                   <button
                     type="button"
                     className="btn btn-secondary btn-xs"
@@ -353,7 +279,7 @@ export function AgentTerminalModal({
                     disabled={busyAction}
                     onClick={() => void handleRestart(false)}
                   >
-                    {liveSession ? 'Resume Session' : 'Start Session'}
+                    {session ? 'Resume Session' : 'Start Session'}
                   </button>
                 )}
                 <button
@@ -376,11 +302,11 @@ export function AgentTerminalModal({
 
         {activeTab === 'terminal' ? (
           <div className="terminal-modal-body">
-            {liveSession?.state === 'needs_input' && (
+            {session?.state === 'needs_input' && (
               <div className="terminal-banner banner-needs-input" role="status">
                 <div className="terminal-banner-text">
                   <strong>Action required:</strong>{' '}
-                  {liveSession.reason ||
+                  {session.reason ||
                     'Agent needs your permission or feedback in the terminal below.'}
                 </div>
                 <div className="terminal-banner-actions">
@@ -409,20 +335,20 @@ export function AgentTerminalModal({
               </div>
             )}
 
-            {liveSession?.state === 'completed' && (
+            {session?.state === 'completed' && (
               <div className="terminal-banner banner-completed" role="status">
                 <div className="terminal-banner-text">
                   <strong>Stage completed:</strong>{' '}
-                  {liveSession.reason || 'Agent finished the current workflow turn.'}
+                  {session.reason || 'Agent finished the current workflow turn.'}
                 </div>
               </div>
             )}
 
-            {liveSession?.state === 'error' && (
+            {session?.state === 'error' && (
               <div className="terminal-banner banner-error" role="alert">
                 <div className="terminal-banner-text">
                   <strong>Session error:</strong>{' '}
-                  {liveSession.reason || 'Agent encountered an error.'}
+                  {session.reason || 'Agent encountered an error.'}
                 </div>
                 <div className="terminal-banner-actions">
                   <button

@@ -326,6 +326,7 @@ export function AppContainer() {
                 key={`${selectedTask.id}-${modalState.initialTab}`}
                 task={selectedTask}
                 session={agentSessions.sessionsByTaskId[String(selectedTask.id)]}
+                client={agentSessions.client}
                 initialTab={modalState.initialTab}
                 features={workspace.tree.features}
                 fieldOptions={workspace.fieldOptions}
