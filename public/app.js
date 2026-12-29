@@ -404,7 +404,7 @@ function renderHierarchy() {
     </div>
   `;
 
-  let featuresBody = '';
+  let featuresBody;
   if (features.length === 0) {
     featuresBody = `
       <div class="empty-state">

@@ -400,7 +400,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       if (res.status === 204) return null;
       const text = await res.text();
       /** @type {any} */
-      let json = null;
+      let json;
       try {
         json = text ? JSON.parse(text) : null;
       } catch {

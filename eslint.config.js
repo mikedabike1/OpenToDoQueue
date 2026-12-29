@@ -45,7 +45,7 @@ export default tseslint.config(
     extends: [...tseslint.configs.recommended],
     languageOptions: { globals: globals.browser },
     plugins: { react, 'react-hooks': reactHooks },
-    settings: { react: { version: 'detect' } },
+    settings: { react: { version: '19.3' } },
     rules: {
       ...react.configs.recommended.rules,
       ...react.configs['jsx-runtime'].rules,
