@@ -6,12 +6,12 @@ Designed as a clean, zero-dependency Node.js 22 foundation that can later host a
 
 ## Stack
 
-- **Webserver**: Node.js 22 built-in `node:http` (serves both `/api/*` and static frontend assets from `public/`)
+- **Webserver**: Node.js 22 built-in `node:http` (serves both `/api/*` and compiled frontend assets from `dist/`)
 - **Source of Truth Adapters** (`src/adapters/`):
   - `local` (**default**): Embedded SQLite via Node.js 22 built-in `node:sqlite` (`data/project-harness.db` with WAL mode and foreign-key cascades)
   - `jira`: Jira Cloud REST API v3 + Agile API (Epics → Stories → Sub-tasks)
   - `gitlab`: GitLab REST API v4 (scoped type/parent/status/team/priority labels + milestones/iterations)
-- **Web App**: Vanilla HTML, CSS, and ES-module JavaScript — no build step required
+- **Web App**: TypeScript + React (`web/`) built into `dist/` with Vite
 - **Tests**: Node.js built-in test runner (`node --test`)
 
 ## Unified Fields
@@ -24,14 +24,19 @@ All three adapters pass through the core project-tracking fields on **Features**
 - `status`
 - `team` (team assignment)
 - `iteration` (sprint / iteration name)
+- `priority`
+- `labels`
 
-Additional hierarchy fields: `priority`, `target_date` (features), `acceptance_criteria` & `story_points` (PBIs), `estimate_hours` (tasks).
+Additional hierarchy fields: `target_date` (features), `acceptance_criteria` & `story_points` (PBIs), `estimate_hours` (tasks).
 
 ## Quick Start
 
 Requires **Node.js 22.5+**.
 
 ```bash
+# Build the web app into dist/
+npm run build:web
+
 # Start with Local SQLite (default)
 npm start
 
@@ -41,7 +46,7 @@ npm run seed
 # Development mode (auto-reloads on file changes)
 npm run dev
 
-# Run API and adapter tests
+# Run API, adapter, contract, and controller tests
 npm test
 ```
 

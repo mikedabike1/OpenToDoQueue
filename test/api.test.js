@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { openDatabase } from '../src/db.js';
 import { seedDatabase } from '../src/utilities/seed.js';
@@ -7,9 +10,12 @@ import { createAppServer } from '../src/server.js';
 describe('Project Harness REST API', () => {
   let server;
   let baseUrl;
+  let staticDir;
 
   before(async () => {
-    const app = createAppServer({ dbPath: ':memory:' });
+    staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-static-'));
+    fs.writeFileSync(path.join(staticDir, 'index.html'), '<!doctype html><title>Project Harness</title>');
+    const app = createAppServer({ dbPath: ':memory:', staticDir });
     server = app.server;
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const addr = server.address();
@@ -18,6 +24,7 @@ describe('Project Harness REST API', () => {
 
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(staticDir, { recursive: true, force: true });
   });
 
   async function req(method, path, body) {
@@ -333,5 +340,21 @@ describe('Project Harness REST API', () => {
     assert.equal(lDel.status, 200);
 
     await req('DELETE', `/api/features/${fid}`);
+  });
+
+  it('returns actionable 503 when frontend build is missing from staticDir', async () => {
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-empty-static-'));
+    const app = createAppServer({ dbPath: ':memory:', staticDir: emptyDir, agent: false });
+    await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${app.server.address().port}`;
+    try {
+      const res = await fetch(`${url}/`);
+      assert.equal(res.status, 503);
+      const text = await res.text();
+      assert.match(text, /npm run build:web/);
+    } finally {
+      await new Promise((resolve) => app.server.close(resolve));
+      fs.rmSync(emptyDir, { recursive: true, force: true });
+    }
   });
 });

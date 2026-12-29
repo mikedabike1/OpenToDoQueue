@@ -6,7 +6,7 @@ import { createAdapter } from './adapters/index.js';
 import { handleApiRequest } from './api.js';
 import { resolveTaskParentContext } from './agent/routes.js';
 import { AgentSessionManager } from './agent/session-manager.js';
-import { DB_PATH, HOST, PORT, PUBLIC_DIR, SOURCE_OF_TRUTH } from './config.js';
+import { DB_PATH, DIST_DIR, HOST, PORT, SOURCE_OF_TRUTH } from './config.js';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -20,28 +20,39 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-function serveStatic(req, res, url) {
+function serveStatic(req, res, url, staticDir) {
   let reqPath = decodeURIComponent(url.pathname);
   if (reqPath === '/') reqPath = '/index.html';
 
-  const resolved = path.normalize(path.join(PUBLIC_DIR, reqPath));
-  if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) {
+  const resolvedRoot = path.resolve(staticDir);
+  const resolved = path.normalize(path.join(resolvedRoot, reqPath));
+  if (!resolved.startsWith(resolvedRoot + path.sep) && resolved !== resolvedRoot) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
 
-  // `resolved` is confined to PUBLIC_DIR by the traversal check above.
+  // `resolved` is confined to staticDir by the traversal check above.
   /* eslint-disable security/detect-non-literal-fs-filename */
   let filePath = resolved;
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     if (!path.extname(reqPath)) {
-      filePath = path.join(PUBLIC_DIR, 'index.html');
+      filePath = path.join(resolvedRoot, 'index.html');
+    } else if (reqPath === '/index.html') {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Frontend build missing. Run npm run build:web.');
+      return;
     } else {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
       return;
     }
+  }
+
+  if (!fs.existsSync(filePath)) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Frontend build missing. Run npm run build:web.');
+    return;
   }
 
   const ext = path.extname(filePath).toLowerCase();
@@ -61,6 +72,7 @@ function serveStatic(req, res, url) {
 export function createAppServer({
   source = SOURCE_OF_TRUTH,
   dbPath = DB_PATH,
+  staticDir = DIST_DIR,
   adapter: customAdapter = null,
   agent = {},
 } = {}) {
@@ -85,7 +97,7 @@ export function createAppServer({
     }
 
     if (req.method === 'GET' || req.method === 'HEAD') {
-      serveStatic(req, res, url);
+      serveStatic(req, res, url, staticDir);
       return;
     }
 
