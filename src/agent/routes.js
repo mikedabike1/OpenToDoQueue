@@ -1,25 +1,12 @@
 import { ValidationError } from '../validation.js';
 import { isAgentStage } from './prompts.js';
 
-const openSseResponses = new Set();
-
-export function closeAllAgentSseStreams() {
-  for (const res of openSseResponses) {
-    try {
-      res.end();
-    } catch {
-      // Ignore already-closed stream
-    }
-  }
-  openSseResponses.clear();
-}
-
 function sendSseEvent(res, event, payload) {
   if (res.writableEnded || res.destroyed) return;
   res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
 }
 
-function openSseStream(req, res, onCleanup) {
+function openSseStream(req, res, agentManager, onCleanup) {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -27,7 +14,7 @@ function openSseStream(req, res, onCleanup) {
     'X-Accel-Buffering': 'no',
   });
 
-  openSseResponses.add(res);
+  const unregister = agentManager.registerSseResponse(res);
   const heartbeat = setInterval(() => {
     if (!res.writableEnded && !res.destroyed) {
       res.write(': ping\n\n');
@@ -40,7 +27,7 @@ function openSseStream(req, res, onCleanup) {
     if (cleaned) return;
     cleaned = true;
     clearInterval(heartbeat);
-    openSseResponses.delete(res);
+    unregister();
     onCleanup();
   };
 
@@ -73,7 +60,7 @@ function handleBoardEventsStream(req, res, agentManager) {
   const unsubscribe = agentManager.subscribeBoardEvents((evt) => {
     sendSseEvent(res, evt.type, evt);
   });
-  openSseStream(req, res, unsubscribe);
+  openSseStream(req, res, agentManager, unsubscribe);
   sendSseEvent(res, 'init', { sessions: agentManager.listSessions() });
 }
 
@@ -81,7 +68,7 @@ function handleTaskTerminalStream(req, res, agentManager, taskId) {
   const unsubscribe = agentManager.subscribeTaskStream(taskId, (evt) => {
     sendSseEvent(res, evt.type, evt);
   });
-  openSseStream(req, res, unsubscribe);
+  openSseStream(req, res, agentManager, unsubscribe);
   sendSseEvent(res, 'snapshot', agentManager.getSessionSnapshot(taskId));
 }
 
@@ -104,81 +91,84 @@ async function handleInputAction(req, res, agentManager, taskId, readJsonBody, s
   if (typeof body.data !== 'string') {
     throw new ValidationError('Field "data" must be a string.');
   }
-  const active = agentManager.writeInput(taskId, body.data);
-  return sendJson(res, 200, { ok: true, active });
+  const ok = agentManager.writeInput(taskId, body.data);
+  if (!ok) {
+    throw new ValidationError('No active agent session for this task.', 409);
+  }
+  return sendJson(res, 200, { ok: true });
 }
 
 async function handleResizeAction(req, res, agentManager, taskId, readJsonBody, sendJson) {
   const body = await readJsonBody(req);
-  const cols = Number(body.cols ?? 120);
-  const rows = Number(body.rows ?? 36);
-  if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 10 || rows < 5) {
-    throw new ValidationError('Invalid terminal dimensions.');
+  const cols = Number(body.cols);
+  const rows = Number(body.rows);
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 10 || rows < 5 || cols > 500 || rows > 200) {
+    throw new ValidationError('Invalid terminal dimensions (cols: 10-500, rows: 5-200).');
   }
-  const active = agentManager.resizeSession(taskId, Math.floor(cols), Math.floor(rows));
-  return sendJson(res, 200, { ok: true, active });
+  const ok = agentManager.resizeSession(taskId, cols, rows);
+  return sendJson(res, 200, { ok });
 }
 
-function dispatchSessionAction(ctx, method, action) {
-  const { req, res, adapter, agentManager, taskId, readJsonBody, sendJson } = ctx;
-  const handlers = {
-    'GET:stream': () => {
-      handleTaskTerminalStream(req, res, agentManager, taskId);
-      return true;
-    },
-    'POST:start': () =>
-      handleStartAction(req, res, adapter, agentManager, taskId, readJsonBody, sendJson),
-    'POST:input': () => handleInputAction(req, res, agentManager, taskId, readJsonBody, sendJson),
-    'POST:resize': () => handleResizeAction(req, res, agentManager, taskId, readJsonBody, sendJson),
-    'POST:stop': () => sendJson(res, 200, { session: agentManager.stopSession(taskId) }),
-  };
-  const handler = handlers[`${method}:${action}`];
-  return handler ? handler() : false;
-}
+const SESSION_ACTION_HANDLERS = {
+  start: (ctx) =>
+    handleStartAction(
+      ctx.req,
+      ctx.res,
+      ctx.adapter,
+      ctx.agentManager,
+      ctx.taskId,
+      ctx.readJsonBody,
+      ctx.sendJson
+    ),
+  input: (ctx) =>
+    handleInputAction(ctx.req, ctx.res, ctx.agentManager, ctx.taskId, ctx.readJsonBody, ctx.sendJson),
+  resize: (ctx) =>
+    handleResizeAction(ctx.req, ctx.res, ctx.agentManager, ctx.taskId, ctx.readJsonBody, ctx.sendJson),
+  stop: (ctx) => ctx.sendJson(ctx.res, 200, { session: ctx.agentManager.stopSession(ctx.taskId) }),
+};
 
-export async function handleAgentRoute(
-  req,
-  res,
-  url,
-  adapter,
-  agentManager,
-  { sendJson, readJsonBody }
-) {
+export async function handleAgentRoute(req, res, url, adapter, agentManager, helpers) {
+  if (!url.pathname.startsWith('/api/agent/')) return false;
   const method = req.method ?? 'GET';
-  const { pathname } = url;
+  const { readJsonBody, sendJson } = helpers;
 
-  if (!pathname.startsWith('/api/agent/')) return false;
   if (!agentManager) {
-    throw new ValidationError('Agent sessions are disabled on this server.', 503);
+    sendJson(res, 503, { error: 'Agent sessions are disabled on this server.' });
+    return true;
   }
 
-  if (method === 'GET' && pathname === '/api/agent/sessions') {
-    return sendJson(res, 200, { sessions: agentManager.listSessions() });
+  if (url.pathname === '/api/agent/sessions' && method === 'GET') {
+    sendJson(res, 200, { sessions: agentManager.listSessions() });
+    return true;
   }
-  if (method === 'GET' && pathname === '/api/agent/events') {
+
+  if (url.pathname === '/api/agent/events' && method === 'GET') {
     handleBoardEventsStream(req, res, agentManager);
     return true;
   }
 
-  const snapMatch = pathname.match(/^\/api\/agent\/sessions\/([^/]+)$/);
-  if (snapMatch && method === 'GET') {
-    return sendJson(res, 200, agentManager.getSessionSnapshot(decodeURIComponent(snapMatch[1])));
+  const streamMatch = url.pathname.match(/^\/api\/agent\/sessions\/([^/]+)\/stream$/);
+  if (streamMatch && method === 'GET') {
+    handleTaskTerminalStream(req, res, agentManager, decodeURIComponent(streamMatch[1]));
+    return true;
   }
 
-  const actionMatch = pathname.match(/^\/api\/agent\/sessions\/([^/]+)\/([a-z]+)$/);
-  if (!actionMatch) return false;
-
-  return dispatchSessionAction(
-    {
-      req,
-      res,
-      adapter,
-      agentManager,
-      taskId: decodeURIComponent(actionMatch[1]),
-      readJsonBody,
-      sendJson,
-    },
-    method,
-    actionMatch[2]
+  const actionMatch = url.pathname.match(
+    /^\/api\/agent\/sessions\/([^/]+)\/(start|input|resize|stop)$/
   );
+  if (actionMatch && method === 'POST') {
+    const taskId = decodeURIComponent(actionMatch[1]);
+    const action = actionMatch[2];
+    await SESSION_ACTION_HANDLERS[action]({ req, res, adapter, agentManager, taskId, readJsonBody, sendJson });
+    return true;
+  }
+
+  const getMatch = url.pathname.match(/^\/api\/agent\/sessions\/([^/]+)$/);
+  if (getMatch && method === 'GET') {
+    const taskId = decodeURIComponent(getMatch[1]);
+    sendJson(res, 200, agentManager.getSessionSnapshot(taskId));
+    return true;
+  }
+
+  return false;
 }

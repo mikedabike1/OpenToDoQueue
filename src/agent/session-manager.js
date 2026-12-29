@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { AGENT_CONFIG } from '../config.js';
 import { nowIso } from '../db.js';
 import { detectIdleSignal, detectImmediateSignal, isMissingResumedSession } from './detector.js';
 import {
-  buildAgentCliArgs,
+  buildAgentLaunchSpec,
   buildStagePrompt,
   isAgentStage,
   sanitizeSessionName,
@@ -20,6 +22,27 @@ const MAX_BUFFER_CHARS = 262_144;
 const MAX_TURN_CHARS = 8_192;
 const DEFAULT_IDLE_MS = 2_200;
 
+const SESSION_TABLE_DDL = `
+  CREATE TABLE IF NOT EXISTS agent_task_sessions (
+    task_id      TEXT PRIMARY KEY,
+    session_name TEXT NOT NULL,
+    stage        TEXT NOT NULL,
+    has_history  INTEGER NOT NULL DEFAULT 0,
+    updated_at   TEXT NOT NULL
+  );
+`;
+
+function openSessionStore(sessionDbPath) {
+  if (!sessionDbPath) return null;
+  if (sessionDbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(sessionDbPath), { recursive: true });
+  }
+  const db = new DatabaseSync(sessionDbPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(SESSION_TABLE_DDL);
+  return db;
+}
+
 function trimTail(text, maxLen) {
   return text.length > maxLen ? text.slice(text.length - maxLen) : text;
 }
@@ -30,8 +53,6 @@ function defaultSpawnPty({ bin, args, cwd, cols = 120, rows = 36, env = {} }) {
     stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
-      CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
-      FORCE_COLOR: '1',
       PTY_COLS: String(cols),
       PTY_ROWS: String(rows),
       ...env,
@@ -93,17 +114,41 @@ function isQuickMenuResponse(data) {
 
 export class AgentSessionManager {
   /**
-   * @param {{ db?: any, bin?: string, workdir?: string, extraArgs?: string[], idleMs?: number, spawnPty?: any }} [options]
+   * @param {{
+   *   db?: any,
+   *   sessionDb?: any,
+   *   sessionDbPath?: string | null,
+   *   resolveParentContext?: (task: any) => Promise<Record<string, any>>,
+   *   bin?: string,
+   *   workdir?: string,
+   *   extraArgs?: string[],
+   *   idleMs?: number,
+   *   spawnPty?: any
+   * }} [options]
    */
   constructor({
     db = null,
+    sessionDb = null,
+    sessionDbPath = null,
+    resolveParentContext = async () => ({}),
     bin = AGENT_CONFIG.bin,
     workdir = AGENT_CONFIG.workdir,
     extraArgs = AGENT_CONFIG.extraArgs,
     idleMs = DEFAULT_IDLE_MS,
     spawnPty = defaultSpawnPty,
   } = {}) {
-    this.db = db;
+    const providedDb = sessionDb ?? db;
+    this.ownsDb = !providedDb && Boolean(sessionDbPath);
+    this.db = providedDb ?? openSessionStore(sessionDbPath);
+    if (this.db) {
+      try {
+        this.db.exec(SESSION_TABLE_DDL);
+      } catch {
+        // Ignore if closed or read-only custom store
+      }
+    }
+
+    this.resolveParentContext = resolveParentContext;
     this.bin = bin;
     this.workdir = workdir;
     this.extraArgs = extraArgs;
@@ -113,7 +158,26 @@ export class AgentSessionManager {
     this.sessions = new Map();
     this.boardListeners = new Set();
     this.taskListeners = new Map();
+    this.openSseResponses = new Set();
     this.loadPersistedMetadata();
+  }
+
+  registerSseResponse(res) {
+    this.openSseResponses.add(res);
+    return () => {
+      this.openSseResponses.delete(res);
+    };
+  }
+
+  closeSseStreams() {
+    for (const res of this.openSseResponses) {
+      try {
+        res.end();
+      } catch {
+        // Ignore already-closed stream
+      }
+    }
+    this.openSseResponses.clear();
   }
 
   loadPersistedMetadata() {
@@ -327,7 +391,7 @@ export class AgentSessionManager {
       : sanitizeSessionName(task.key || `TSK-${taskId}`, shortSuffix);
 
     const prompt = buildStagePrompt(task, stage, { resume: canResume, parentContext });
-    const args = buildAgentCliArgs({
+    const launchSpec = buildAgentLaunchSpec({
       stage,
       sessionName,
       resume: canResume,
@@ -350,7 +414,7 @@ export class AgentSessionManager {
       active: true,
       pid: null,
       exitCode: null,
-      commandPreview: `${this.bin} ${args.slice(0, -1).join(' ')} "<prompt>"`,
+      commandPreview: `${this.bin} ${launchSpec.args.slice(0, -1).join(' ')} "<prompt>"`,
       buffer: trimTail((existing?.buffer ?? '') + banner, MAX_BUFFER_CHARS),
       turnOutput: '',
       startedAt: now,
@@ -369,16 +433,17 @@ export class AgentSessionManager {
     this.emitTaskOutput(taskId, banner);
     this.persistMetadata(entry);
 
-    this.launchProcessForEntry(entry, args);
+    this.launchProcessForEntry(entry, launchSpec);
     return toPublicSession(entry);
   }
 
-  launchProcessForEntry(entry, args) {
+  launchProcessForEntry(entry, launchSpec) {
     let handle;
     try {
       handle = this.spawnPty({
         bin: this.bin,
-        args,
+        args: launchSpec.args,
+        env: launchSpec.env,
         cwd: this.workdir,
       });
     } catch (err) {
@@ -470,14 +535,15 @@ export class AgentSessionManager {
     this.transitionEntryState(entry, outcome.state, outcome.reason);
   }
 
-  handleTaskLifecycle(prevTask, nextTask, parentContext = {}) {
+  async handleTaskLifecycle(prevTask, nextTask, parentContext = null) {
     if (!nextTask) return null;
     const prevStatus = prevTask?.status ?? null;
     const nextStatus = nextTask.status;
 
     if (isAgentStage(nextStatus)) {
       if (prevStatus !== nextStatus) {
-        return this.startSession(nextTask, { stage: nextStatus, parentContext });
+        const resolvedParent = parentContext ?? (await this.resolveParentContext(nextTask));
+        return this.startSession(nextTask, { stage: nextStatus, parentContext: resolvedParent });
       }
       const existing = this.sessions.get(String(nextTask.id));
       if (existing) {
@@ -559,10 +625,19 @@ export class AgentSessionManager {
   }
 
   shutdown() {
+    this.closeSseStreams();
     for (const entry of this.sessions.values()) {
       this.terminateActiveHandle(entry, 'shutdown');
     }
     this.boardListeners.clear();
     this.taskListeners.clear();
+    if (this.ownsDb && this.db) {
+      try {
+        this.db.close();
+      } catch {
+        // Ignore if already closed
+      }
+      this.db = null;
+    }
   }
 }

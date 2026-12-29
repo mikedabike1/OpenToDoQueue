@@ -1,4 +1,4 @@
-import { handleAgentRoute, resolveTaskParentContext } from './agent/routes.js';
+import { handleAgentRoute } from './agent/routes.js';
 import { nowIso } from './db.js';
 import { ValidationError } from './validation.js';
 import { ALLOWED_OPTION_FIELDS, parseTreeFilters, parseWorkItemInput } from './work-items.js';
@@ -76,12 +76,6 @@ const RESOURCE_CONFIGS = [
   },
 ];
 
-async function syncTaskAgentLifecycle(adapter, agentManager, prevTask, nextTask) {
-  if (!agentManager || !nextTask) return;
-  const parentContext = await resolveTaskParentContext(adapter, nextTask);
-  agentManager.handleTaskLifecycle(prevTask, nextTask, parentContext);
-}
-
 async function handleGetOptions(res, url, adapter) {
   const field = (url.searchParams.get('field') ?? '').trim().toLowerCase();
   if (!field) {
@@ -113,8 +107,8 @@ async function handleCollectionRoute(req, res, url, method, adapter, config, age
     const body = await readJsonBody(req);
     const { fields, actions } = parseWorkItemInput(config.itemKey, body, { partial: false });
     const created = await adapter.createItem(config.itemKey, fields, actions);
-    if (config.itemKey === 'task') {
-      await syncTaskAgentLifecycle(adapter, agentManager, null, created);
+    if (config.itemKey === 'task' && agentManager) {
+      await agentManager.handleTaskLifecycle(null, created);
     }
     return sendJson(res, 201, { [config.itemKey]: created });
   }
@@ -136,8 +130,8 @@ async function handleItemRoute(req, res, method, adapter, config, id, agentManag
         ? await adapter.getItem('task', id)
         : null;
     const updated = await adapter.updateItem(config.itemKey, id, fields, actions);
-    if (config.itemKey === 'task') {
-      await syncTaskAgentLifecycle(adapter, agentManager, prevTask, updated);
+    if (config.itemKey === 'task' && agentManager) {
+      await agentManager.handleTaskLifecycle(prevTask, updated);
     }
     return sendJson(res, 200, { [config.itemKey]: updated });
   }

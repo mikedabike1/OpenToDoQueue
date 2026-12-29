@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAdapter } from './adapters/index.js';
 import { handleApiRequest } from './api.js';
-import { closeAllAgentSseStreams } from './agent/routes.js';
+import { resolveTaskParentContext } from './agent/routes.js';
 import { AgentSessionManager } from './agent/session-manager.js';
 import { DB_PATH, HOST, PORT, PUBLIC_DIR, SOURCE_OF_TRUTH } from './config.js';
 
@@ -65,11 +65,14 @@ export function createAppServer({
   agent = {},
 } = {}) {
   const adapter = customAdapter ?? createAdapter({ source, dbPath });
+  const defaultSessionDbPath =
+    dbPath === ':memory:' ? ':memory:' : path.join(path.dirname(dbPath), 'agent-sessions.db');
   const agentManager =
     agent === false
       ? null
       : new AgentSessionManager({
-          db: /** @type {any} */ (adapter).db ?? null,
+          sessionDbPath: defaultSessionDbPath,
+          resolveParentContext: (task) => resolveTaskParentContext(adapter, task),
           ...agent,
         });
 
@@ -91,7 +94,6 @@ export function createAppServer({
   });
 
   server.on('close', () => {
-    closeAllAgentSseStreams();
     agentManager?.shutdown();
     void adapter.close();
   });

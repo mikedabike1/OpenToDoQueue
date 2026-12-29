@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,6 +18,7 @@ import {
   isAgentStage,
   sanitizeSessionName,
 } from '../src/agent/prompts.js';
+import { AgentSessionManager } from '../src/agent/session-manager.js';
 import { migrate } from '../src/db.js';
 import { createAppServer } from '../src/server.js';
 
@@ -528,5 +530,136 @@ sys.exit(0)
       jira.mapIssue({ key: 'PH-13', fields: { status: { name: 'Blocked' } } }, 'task').status,
       'blocked'
     );
+  });
+});
+
+function createFakePtyFactory() {
+  const launches = [];
+  const spawnPty = (spec) => {
+    const stdout = new EventEmitter();
+    const stderr = new EventEmitter();
+    let exitCb = null;
+    const handle = {
+      pid: 1000 + launches.length,
+      stdout,
+      stderr,
+      write: () => {},
+      resize: () => {},
+      kill: () => {},
+      onExit: (cb) => {
+        exitCb = cb;
+      },
+      emitStdout: (chunk) => stdout.emit('data', chunk),
+      exit: (code = 0) => exitCb?.(code, null, null),
+    };
+    launches.push({ spec, handle });
+    return handle;
+  };
+  return { launches, spawnPty };
+}
+
+describe('AgentSessionManager in-process coordinator', () => {
+  it('persists --resume metadata independently of Work Item adapter DB', () => {
+    const sharedSessionDb = new DatabaseSync(':memory:');
+    try {
+      const ptyA = createFakePtyFactory();
+      const mgrA = new AgentSessionManager({ sessionDb: sharedSessionDb, spawnPty: ptyA.spawnPty });
+      const task = { id: 'PH-42', key: 'PH-42', title: 'Jira Task', status: 'in_planning' };
+
+      const s1 = mgrA.startSession(task, { stage: 'in_planning' });
+      assert.ok(ptyA.launches[0].spec.args.includes('--name'));
+      assert.equal(ptyA.launches[0].spec.env.CLAUDE_CODE_FORCE_SESSION_PERSISTENCE, '1');
+      ptyA.launches[0].handle.exit(0);
+      mgrA.shutdown();
+
+      // Simulate server restart against the same independent session store
+      const ptyB = createFakePtyFactory();
+      const mgrB = new AgentSessionManager({ sessionDb: sharedSessionDb, spawnPty: ptyB.spawnPty });
+      mgrB.startSession(task, { stage: 'implementation' });
+      assert.ok(ptyB.launches[0].spec.args.includes('--resume'));
+      assert.equal(
+        ptyB.launches[0].spec.args[ptyB.launches[0].spec.args.indexOf('--resume') + 1],
+        s1.sessionName
+      );
+      mgrB.shutdown();
+    } finally {
+      sharedSessionDb.close();
+    }
+  });
+
+  it('resolves parent context lazily only when entering a new agent stage', async () => {
+    let parentLookups = 0;
+    const pty = createFakePtyFactory();
+    const mgr = new AgentSessionManager({
+      sessionDbPath: ':memory:',
+      spawnPty: pty.spawnPty,
+      resolveParentContext: async () => {
+        parentLookups += 1;
+        return { pbiKey: 'PBI-1', pbiTitle: 'Parent PBI' };
+      },
+    });
+    try {
+      // Non-agent edits and transitions must NOT call resolveParentContext
+      await mgr.handleTaskLifecycle({ id: 1, status: 'todo' }, { id: 1, status: 'todo', title: 'Edit' });
+      await mgr.handleTaskLifecycle({ id: 1, status: 'todo' }, { id: 1, status: 'done', title: 'Done' });
+      assert.equal(parentLookups, 0);
+
+      // Entering an agent stage calls it once
+      await mgr.handleTaskLifecycle(
+        { id: 1, status: 'todo' },
+        { id: 1, key: 'TSK-1', status: 'in_planning', title: 'Plan' }
+      );
+      assert.equal(parentLookups, 1);
+
+      // Updating title while staying in the same agent stage must NOT call it again
+      await mgr.handleTaskLifecycle(
+        { id: 1, key: 'TSK-1', status: 'in_planning', title: 'Plan' },
+        { id: 1, key: 'TSK-1', status: 'in_planning', title: 'Plan v2' }
+      );
+      assert.equal(parentLookups, 1);
+    } finally {
+      mgr.shutdown();
+    }
+  });
+
+  it('retries fresh with --name when --resume reports a missing session', () => {
+    const pty = createFakePtyFactory();
+    const mgr = new AgentSessionManager({ sessionDbPath: ':memory:', spawnPty: pty.spawnPty });
+    try {
+      const task = { id: '7', key: 'TSK-7', title: 'Fallback', status: 'in_planning' };
+      mgr.startSession(task, { stage: 'in_planning' });
+      pty.launches[0].handle.exit(0);
+
+      // Second start uses --resume
+      mgr.startSession(task, { stage: 'implementation' });
+      assert.ok(pty.launches[1].spec.args.includes('--resume'));
+
+      // Simulate missing session on exit -> automatic fresh retry with --name
+      pty.launches[1].handle.emitStdout('No conversation found with session ID ph-TSK-7');
+      pty.launches[1].handle.exit(1);
+
+      assert.equal(pty.launches.length, 3);
+      assert.ok(pty.launches[2].spec.args.includes('--name'));
+    } finally {
+      mgr.shutdown();
+    }
+  });
+
+  it('closes only its own SSE streams on shutdown without affecting other instances', () => {
+    const pty = createFakePtyFactory();
+    const mgrA = new AgentSessionManager({ sessionDbPath: ':memory:', spawnPty: pty.spawnPty });
+    const mgrB = new AgentSessionManager({ sessionDbPath: ':memory:', spawnPty: pty.spawnPty });
+
+    let aEnded = false;
+    let bEnded = false;
+    mgrA.registerSseResponse({ end: () => (aEnded = true) });
+    mgrB.registerSseResponse({ end: () => (bEnded = true) });
+
+    mgrA.shutdown();
+    assert.equal(aEnded, true);
+    assert.equal(bEnded, false);
+
+    mgrB.shutdown();
+    assert.equal(bEnded, true);
   });
 });

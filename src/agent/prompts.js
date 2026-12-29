@@ -81,3 +81,17 @@ export function buildAgentCliArgs({ stage, sessionName, resume = false, prompt, 
   const sessionArgs = resume ? ['--resume', sessionName] : ['--name', sessionName];
   return [...sessionArgs, ...modeArgs, ...extraArgs, prompt];
 }
+
+/**
+ * Cohesive internal CLI launch specification (args + env vars).
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ */
+export function buildAgentLaunchSpec(options) {
+  return {
+    args: buildAgentCliArgs(options),
+    env: {
+      CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
+      FORCE_COLOR: '1',
+    },
+  };
+}
