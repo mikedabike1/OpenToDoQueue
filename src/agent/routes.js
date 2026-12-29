@@ -51,11 +51,11 @@ function openSseStream(req, res, onCleanup) {
 export async function resolveTaskParentContext(adapter, task) {
   if (!task?.pbi_id) return {};
   try {
-    const pbi = await adapter.getPbi(task.pbi_id);
+    const pbi = await adapter.getItem('pbi', task.pbi_id);
     /** @type {any} */
     let feature = null;
     if (pbi?.feature_id) {
-      feature = await adapter.getFeature(pbi.feature_id).catch(() => null);
+      feature = await adapter.getItem('feature', pbi.feature_id).catch(() => null);
     }
     return {
       pbiKey: pbi?.key ?? '',
@@ -87,7 +87,7 @@ function handleTaskTerminalStream(req, res, agentManager, taskId) {
 
 async function handleStartAction(req, res, adapter, agentManager, taskId, readJsonBody, sendJson) {
   const body = await readJsonBody(req);
-  const task = await adapter.getTask(taskId);
+  const task = await adapter.getItem('task', taskId);
   const requestedStage = body.stage ?? task.status;
   const stage = isAgentStage(requestedStage) ? requestedStage : 'implementation';
   const parentContext = await resolveTaskParentContext(adapter, task);

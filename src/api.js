@@ -1,11 +1,7 @@
 import { handleAgentRoute, resolveTaskParentContext } from './agent/routes.js';
 import { nowIso } from './db.js';
-import {
-  ValidationError,
-  validateFeatureInput,
-  validatePbiInput,
-  validateTaskInput,
-} from './validation.js';
+import { ValidationError } from './validation.js';
+import { ALLOWED_OPTION_FIELDS, parseTreeFilters, parseWorkItemInput } from './work-items.js';
 
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
@@ -59,39 +55,24 @@ const RESOURCE_CONFIGS = [
     pattern: /^\/api\/features\/([^/]+)$/,
     listKey: 'features',
     itemKey: 'feature',
-    validate: validateFeatureInput,
-    list: (adapter) => adapter.listFeatures(),
-    get: (adapter, id) => adapter.getFeature(id),
-    create: (adapter, data) => adapter.createFeature(data),
-    update: (adapter, id, data) => adapter.updateFeature(id, data),
-    remove: (adapter, id) => adapter.deleteFeature(id),
+    listOptions: () => ({}),
   },
   {
     basePath: '/api/pbis',
     pattern: /^\/api\/pbis\/([^/]+)$/,
     listKey: 'pbis',
     itemKey: 'pbi',
-    validate: validatePbiInput,
-    list: (adapter, url) => adapter.listPbis({ featureId: url.searchParams.get('feature_id') }),
-    get: (adapter, id) => adapter.getPbi(id),
-    create: (adapter, data) => adapter.createPbi(data),
-    update: (adapter, id, data) => adapter.updatePbi(id, data),
-    remove: (adapter, id) => adapter.deletePbi(id),
+    listOptions: (url) => ({ featureId: url.searchParams.get('feature_id') }),
   },
   {
     basePath: '/api/tasks',
     pattern: /^\/api\/tasks\/([^/]+)$/,
     listKey: 'tasks',
     itemKey: 'task',
-    validate: validateTaskInput,
-    list: (adapter, url) => {
+    listOptions: (url) => {
       const pbiIdParam = url.searchParams.get('pbi_id');
-      return adapter.listTasks({ pbiId: pbiIdParam === null ? undefined : pbiIdParam });
+      return { pbiId: pbiIdParam === null ? undefined : pbiIdParam };
     },
-    get: (adapter, id) => adapter.getTask(id),
-    create: (adapter, data) => adapter.createTask(data),
-    update: (adapter, id, data) => adapter.updateTask(id, data),
-    remove: (adapter, id) => adapter.deleteTask(id),
   },
 ];
 
@@ -105,9 +86,9 @@ async function handleGetOptions(res, url, adapter) {
   const field = (url.searchParams.get('field') ?? '').trim().toLowerCase();
   if (!field) {
     throw new ValidationError(
-      'Query parameter "field" is required. Allowed: assignee, team, iteration, status, priority.',
+      `Query parameter "field" is required. Allowed: ${ALLOWED_OPTION_FIELDS.join(', ')}.`,
       400,
-      { validOptions: ['assignee', 'team', 'iteration', 'status', 'priority'] }
+      { validOptions: [...ALLOWED_OPTION_FIELDS] }
     );
   }
   const query = url.searchParams.get('q') ?? '';
@@ -118,27 +99,20 @@ async function handleGetOptions(res, url, adapter) {
 }
 
 async function handleGetTree(res, url, adapter) {
-  const refreshParam = url.searchParams.get('refresh');
-  const refresh = refreshParam === '1' || refreshParam === 'true';
-  const tree = await adapter.getTree({
-    search: url.searchParams.get('search') ?? '',
-    status: url.searchParams.get('status') ?? '',
-    priority: url.searchParams.get('priority') ?? '',
-    iteration: url.searchParams.get('iteration') ?? '',
-    refresh,
-  });
+  const filters = parseTreeFilters(url.searchParams);
+  const tree = await adapter.getTree(filters);
   return sendJson(res, 200, { ...tree, source: adapter.getMetadata() });
 }
 
 async function handleCollectionRoute(req, res, url, method, adapter, config, agentManager) {
   if (method === 'GET') {
-    const items = await config.list(adapter, url);
+    const items = await adapter.listItems(config.itemKey, config.listOptions(url));
     return sendJson(res, 200, { [config.listKey]: items });
   }
   if (method === 'POST') {
     const body = await readJsonBody(req);
-    const data = config.validate(body, { partial: false });
-    const created = await config.create(adapter, data);
+    const { fields, actions } = parseWorkItemInput(config.itemKey, body, { partial: false });
+    const created = await adapter.createItem(config.itemKey, fields, actions);
     if (config.itemKey === 'task') {
       await syncTaskAgentLifecycle(adapter, agentManager, null, created);
     }
@@ -149,24 +123,26 @@ async function handleCollectionRoute(req, res, url, method, adapter, config, age
 
 async function handleItemRoute(req, res, method, adapter, config, id, agentManager) {
   if (method === 'GET') {
-    const item = await config.get(adapter, id);
+    const item = await adapter.getItem(config.itemKey, id);
     return sendJson(res, 200, { [config.itemKey]: item });
   }
   if (method === 'PATCH') {
     const body = await readJsonBody(req);
-    const data = config.validate(body, { partial: true });
+    const { fields, actions } = parseWorkItemInput(config.itemKey, body, { partial: true });
     const prevTask =
-      config.itemKey === 'task' && agentManager && data.status !== undefined
-        ? await adapter.getTask(id)
+      config.itemKey === 'task' &&
+      agentManager &&
+      (fields.status !== undefined || actions.transition_id !== undefined)
+        ? await adapter.getItem('task', id)
         : null;
-    const updated = await config.update(adapter, id, data);
+    const updated = await adapter.updateItem(config.itemKey, id, fields, actions);
     if (config.itemKey === 'task') {
       await syncTaskAgentLifecycle(adapter, agentManager, prevTask, updated);
     }
     return sendJson(res, 200, { [config.itemKey]: updated });
   }
   if (method === 'DELETE') {
-    const result = await config.remove(adapter, id);
+    const result = await adapter.deleteItem(config.itemKey, id);
     if (config.itemKey === 'task' && agentManager) {
       agentManager.handleTaskDeleted(id);
     }

@@ -1,13 +1,15 @@
 import { JIRA_CONFIG } from '../config.js';
-import { buildTreeFromCollections } from '../db.js';
 import { ValidationError } from '../validation.js';
-import { SourceOfTruthAdapter } from './base.js';
 import {
+  assertWorkItemKind,
+  buildHierarchyTree,
   filterOptionsByQuery,
   getPriorityOptions,
   getStaticStatusOptions,
+  parseLabels,
   unsupportedOptionsFieldError,
-} from './options.js';
+} from '../work-items.js';
+import { SourceOfTruthAdapter } from './base.js';
 
 function adfToText(node, listDepth = 0) {
   if (!node) return '';
@@ -446,6 +448,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       assignee: extractAssignee(f.assignee),
       team: extractTeam(f[this.config.teamField]),
       iteration: extractIteration(f[this.config.sprintField]),
+      labels: parseLabels(f.labels),
       sort_order: sortIndex,
       created_at: f.created ?? new Date().toISOString(),
       updated_at: f.updated ?? new Date().toISOString(),
@@ -755,14 +758,14 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     });
   }
 
-  async applyPostUpdateActions(issueKey, data) {
-    if (data.transition_id || data.status) {
-      await this.applyStatusTransition(issueKey, data.status, data.transition_id ?? null);
+  async applyPostUpdateActions(issueKey, fields = {}, actions = {}) {
+    if (actions.transition_id || fields.status) {
+      await this.applyStatusTransition(issueKey, fields.status, actions.transition_id ?? null);
     }
-    if (data.rank_before || data.rank_after) {
+    if (actions.rank_before || actions.rank_after) {
       await this.rankIssue(issueKey, {
-        rankBefore: data.rank_before ?? null,
-        rankAfter: data.rank_after ?? null,
+        rankBefore: actions.rank_before ?? null,
+        rankAfter: actions.rank_after ?? null,
       });
     }
   }
@@ -846,138 +849,93 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       else tasks.push(mapped);
     }
 
-    return buildTreeFromCollections({ features, pbis, tasks }, filters);
+    return buildHierarchyTree({ features, pbis, tasks }, filters);
   }
 
-  async listFeatures() {
-    const tree = await this.getTree();
-    return tree.features.map(({ pbis: _p, metrics: _m, ...f }) => f);
-  }
-
-  async getFeature(id) {
-    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
-    const tree = await this.getTree();
-    const match = tree.features.find((f) => f.id === issue.key);
-    return match ?? { ...this.mapIssue(issue, 'feature'), pbis: [] };
-  }
-
-  async createFeature(data) {
-    const fields = await this.buildFieldsPayload(data, 'feature', { isCreate: true });
-    const created = await this.request('/rest/api/3/issue', { method: 'POST', body: { fields } });
-    if (data.status && data.status !== 'backlog') {
-      await this.applyStatusTransition(created.key, data.status);
+  /** @param {string} rawKind @param {Record<string, any>} [options] */
+  async listItems(rawKind, options = {}) {
+    const kind = assertWorkItemKind(rawKind);
+    if (kind === 'feature') {
+      const tree = await this.getTree();
+      return tree.features.map(({ pbis: _p, metrics: _m, ...f }) => f);
     }
-    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(created.key)}`);
-    return this.mapIssue(issue, 'feature');
-  }
 
-  async updateFeature(id, data) {
-    const fields = await this.buildFieldsPayload(data, 'feature');
-    if (Object.keys(fields).length > 0) {
-      await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        body: { fields },
-      });
-    }
-    await this.applyPostUpdateActions(id, data);
-    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
-    return this.mapIssue(issue, 'feature');
-  }
-
-  async deleteFeature(id) {
-    await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    return { deleted: true, id };
-  }
-
-  /** @param {{ featureId?: any }} [options] */
-  async listPbis({ featureId = null } = {}) {
     const issues = await this.fetchProjectIssues();
-    const pbis = issues
-      .filter((i) => this.classifyKind(i) === 'pbi')
-      .map((i) => this.mapIssue(i, 'pbi'));
-    if (featureId) return pbis.filter((p) => String(p.feature_id) === String(featureId));
-    return pbis;
-  }
+    const mapped = issues
+      .filter((i) => this.classifyKind(i) === kind)
+      .map((i) => this.mapIssue(i, kind));
 
-  async getPbi(id) {
-    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
-    const mapped = this.mapIssue(issue, 'pbi');
-    const tasks = await this.listTasks({ pbiId: issue.key });
-    return { ...mapped, tasks };
-  }
-
-  async createPbi(data) {
-    const fields = await this.buildFieldsPayload(data, 'pbi', { isCreate: true });
-    const created = await this.request('/rest/api/3/issue', { method: 'POST', body: { fields } });
-    if (data.status && data.status !== 'backlog') {
-      await this.applyStatusTransition(created.key, data.status);
+    if (kind === 'pbi' && options.featureId) {
+      return mapped.filter((p) => String(p.feature_id) === String(options.featureId));
     }
-    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(created.key)}`);
-    return this.mapIssue(issue, 'pbi');
+    if (kind === 'task') {
+      if (options.pbiId === 'null' || options.pbiId === null) {
+        return mapped.filter((t) => !t.pbi_id);
+      }
+      if (options.pbiId !== undefined && options.pbiId !== '') {
+        return mapped.filter((t) => String(t.pbi_id) === String(options.pbiId));
+      }
+    }
+    return mapped;
   }
 
-  async updatePbi(id, data) {
-    const fields = await this.buildFieldsPayload(data, 'pbi');
-    if (Object.keys(fields).length > 0) {
-      await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        body: { fields },
+  /** @param {string} rawKind @param {any} id */
+  async getItem(rawKind, id) {
+    const kind = assertWorkItemKind(rawKind);
+    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
+    if (kind === 'feature') {
+      const tree = await this.getTree();
+      const match = tree.features.find((f) => f.id === issue.key);
+      return match ?? { ...this.mapIssue(issue, 'feature'), pbis: [] };
+    }
+    if (kind === 'pbi') {
+      const mapped = this.mapIssue(issue, 'pbi');
+      const tasks = await this.listItems('task', { pbiId: issue.key });
+      return { ...mapped, tasks };
+    }
+    return this.mapIssue(issue, 'task');
+  }
+
+  /** @param {string} rawKind @param {Record<string, any>} fields @param {Record<string, any>} [actions] */
+  async createItem(rawKind, fields = {}, actions = {}) {
+    const kind = assertWorkItemKind(rawKind);
+    const payloadFields = await this.buildFieldsPayload(fields, kind, { isCreate: true });
+    const created = await this.request('/rest/api/3/issue', {
+      method: 'POST',
+      body: { fields: payloadFields },
+    });
+    const defaultStatus = kind === 'task' ? 'todo' : 'backlog';
+    if (actions.transition_id || (fields.status && fields.status !== defaultStatus)) {
+      await this.applyStatusTransition(created.key, fields.status, actions.transition_id ?? null);
+    }
+    if (actions.rank_before || actions.rank_after) {
+      await this.rankIssue(created.key, {
+        rankBefore: actions.rank_before ?? null,
+        rankAfter: actions.rank_after ?? null,
       });
     }
-    await this.applyPostUpdateActions(id, data);
-    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
-    return this.mapIssue(issue, 'pbi');
-  }
-
-  async deletePbi(id) {
-    await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    return { deleted: true, id };
-  }
-
-  /** @param {{ pbiId?: any }} [options] */
-  async listTasks({ pbiId = undefined } = {}) {
-    const issues = await this.fetchProjectIssues();
-    const tasks = issues
-      .filter((i) => this.classifyKind(i) === 'task')
-      .map((i) => this.mapIssue(i, 'task'));
-    if (pbiId === 'null' || pbiId === null) {
-      return tasks.filter((t) => !t.pbi_id);
-    }
-    if (pbiId !== undefined && pbiId !== '') {
-      return tasks.filter((t) => String(t.pbi_id) === String(pbiId));
-    }
-    return tasks;
-  }
-
-  async getTask(id) {
-    const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
-    return this.mapIssue(issue, 'task');
-  }
-
-  async createTask(data) {
-    const fields = await this.buildFieldsPayload(data, 'task', { isCreate: true });
-    const created = await this.request('/rest/api/3/issue', { method: 'POST', body: { fields } });
-    if (data.status && data.status !== 'todo') {
-      await this.applyStatusTransition(created.key, data.status);
-    }
     const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(created.key)}`);
-    return this.mapIssue(issue, 'task');
+    return this.mapIssue(issue, kind);
   }
 
-  async updateTask(id, data) {
-    const fields = await this.buildFieldsPayload(data, 'task');
-    if (Object.keys(fields).length > 0) {
+  /** @param {string} rawKind @param {any} id @param {Record<string, any>} fields @param {Record<string, any>} [actions] */
+  async updateItem(rawKind, id, fields = {}, actions = {}) {
+    const kind = assertWorkItemKind(rawKind);
+    const payloadFields = await this.buildFieldsPayload(fields, kind);
+    if (Object.keys(payloadFields).length > 0) {
       await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        body: { fields },
+        body: { fields: payloadFields },
       });
     }
-    await this.applyPostUpdateActions(id, data);
+    await this.applyPostUpdateActions(id, fields, actions);
     const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
-    return this.mapIssue(issue, 'task');
+    return this.mapIssue(issue, kind);
   }
 
-  async deleteTask(id) {
+  /** @param {string} rawKind @param {any} id */
+  async deleteItem(rawKind, id) {
+    assertWorkItemKind(rawKind);
     await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return { deleted: true, id };
   }

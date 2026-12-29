@@ -158,7 +158,7 @@ describe('Source of Truth Adapters', () => {
     assert.equal(tree.features[0].pbis[0].tasks.length, 1);
     assert.equal(tree.features[0].pbis[0].tasks[0].estimate_hours, 2);
 
-    const created = await adapter.createFeature({
+    const created = await adapter.createItem('feature', {
       title: 'New Feature',
       description: 'Details here',
       assignee: 'Alice',
@@ -280,7 +280,7 @@ describe('Source of Truth Adapters', () => {
     assert.equal(tree.features[0].pbis[0].tasks[0].status, 'done');
     assert.equal(tree.features[0].pbis[0].tasks[0].estimate_hours, 1.5);
 
-    const created = await adapter.createPbi({
+    const created = await adapter.createItem('pbi', {
       feature_id: '1',
       title: 'New GitLab PBI',
       description: 'Scope notes',
@@ -350,7 +350,7 @@ describe('Source of Truth Adapters', () => {
 
     await assert.rejects(
       () =>
-        adapter.createFeature({
+        adapter.createItem('feature', {
           title: 'X',
           assignee: 'Nobody',
           priority: 'medium',
@@ -361,7 +361,7 @@ describe('Source of Truth Adapters', () => {
 
     await assert.rejects(
       () =>
-        adapter.createFeature({
+        adapter.createItem('feature', {
           title: 'X',
           iteration: 'Sprint 99',
           priority: 'medium',
@@ -371,7 +371,7 @@ describe('Source of Truth Adapters', () => {
     );
 
     await assert.rejects(
-      () => adapter.updateFeature('PH-1', { status: 'done' }),
+      () => adapter.updateItem('feature', 'PH-1', { status: 'done' }),
       (err) => err.statusCode === 422 && err.details?.validOptions.includes('In Review')
     );
 
@@ -406,20 +406,6 @@ describe('Source of Truth Adapters', () => {
       () => adapter.searchOptions({ field: 'invalid' }),
       (err) => err.statusCode === 400
     );
-
-    const pbiFields = await adapter.buildFieldsPayload(
-      { feature_id: 'PH-1', story_points: 3, assignee: '', iteration: '' },
-      'pbi'
-    );
-    assert.deepEqual(pbiFields.parent, { key: 'PH-1' });
-    assert.equal(pbiFields.assignee, null);
-
-    const taskFields = await adapter.buildFieldsPayload(
-      { pbi_id: null, estimate_hours: 4, target_date: '2027-01-01' },
-      'task'
-    );
-    assert.equal(taskFields.parent, null);
-    assert.deepEqual(taskFields.timetracking, { originalEstimate: '4h' });
   });
 
   it('GitLabAdapter serves 422 errors with valid options on unmatched user/milestone and supports searchOptions', async () => {
@@ -450,13 +436,18 @@ describe('Source of Truth Adapters', () => {
 
     await assert.rejects(
       () =>
-        adapter.createTask({ title: 'X', assignee: 'Nobody', priority: 'medium', status: 'todo' }),
+        adapter.createItem('task', {
+          title: 'X',
+          assignee: 'Nobody',
+          priority: 'medium',
+          status: 'todo',
+        }),
       (err) => err.statusCode === 422 && err.details?.field === 'assignee'
     );
 
     await assert.rejects(
       () =>
-        adapter.createTask({
+        adapter.createItem('task', {
           title: 'X',
           iteration: 'Missing',
           priority: 'medium',
@@ -622,7 +613,7 @@ describe('Source of Truth Adapters', () => {
     const sprints = await adapter.fetchBoardSprints();
     assert.equal(sprints.length, 51);
 
-    await adapter.createTask({
+    await adapter.createItem('task', {
       title: 'Standalone',
       pbi_id: null,
       status: 'todo',
@@ -633,7 +624,7 @@ describe('Source of Truth Adapters', () => {
     );
     assert.equal(createCall.body.fields.issuetype.name, 'Task');
 
-    await adapter.updateTask('PH-12', { transition_id: '99', rank_before: 'PH-11' });
+    await adapter.updateItem('task', 'PH-12', {}, { transition_id: '99', rank_before: 'PH-11' });
     const transCall = calls.find((c) => c.url.includes('/PH-12/transitions'));
     assert.equal(transCall.body.transition.id, '99');
     const rankCall = calls.find((c) => c.url.endsWith('/rest/agile/1.0/issue/rank'));
@@ -690,7 +681,7 @@ describe('Source of Truth Adapters', () => {
     assert.equal(searchCalls, 3);
 
     // Mutation invalidates cache
-    await adapter.deleteTask('PH-1');
+    await adapter.deleteItem('task', 'PH-1');
     await adapter.getTree();
     assert.equal(searchCalls, 4);
   });

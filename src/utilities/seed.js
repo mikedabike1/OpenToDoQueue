@@ -1,98 +1,10 @@
+import { LocalSqliteAdapter } from '../adapters/local.js';
 import { DB_PATH } from '../config.js';
-import { nowIso, openDatabase } from '../db.js';
+import { openDatabase } from '../db.js';
 
-function createSeedStatements(db) {
-  return {
-    insertFeature: db.prepare(`
-      INSERT INTO features (title, description, status, priority, assignee, team, iteration, target_date, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `),
-    setFeatureKey: db.prepare(`UPDATE features SET key = 'FEA-' || id WHERE id = ?`),
-    insertPbi: db.prepare(`
-      INSERT INTO pbis (feature_id, title, description, acceptance_criteria, status, priority, assignee, team, iteration, story_points, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `),
-    setPbiKey: db.prepare(`UPDATE pbis SET key = 'PBI-' || id WHERE id = ?`),
-    insertTask: db.prepare(`
-      INSERT INTO tasks (pbi_id, title, description, status, priority, assignee, team, iteration, estimate_hours, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `),
-    setTaskKey: db.prepare(`UPDATE tasks SET key = 'TSK-' || id WHERE id = ?`),
-  };
-}
-
-function insertTaskRecord(stmts, pbiId, task, sortOrder, now) {
-  const info = stmts.insertTask.run(
-    pbiId,
-    task.title,
-    task.description ?? '',
-    task.status,
-    task.priority,
-    task.assignee ?? '',
-    task.team ?? '',
-    task.iteration ?? '',
-    task.estimate_hours ?? null,
-    sortOrder,
-    now,
-    now
-  );
-  stmts.setTaskKey.run(Number(info.lastInsertRowid));
-}
-
-function insertPbiRecord(stmts, featureId, pbi, sortOrder, now) {
-  const info = stmts.insertPbi.run(
-    featureId,
-    pbi.title,
-    pbi.description,
-    pbi.acceptance_criteria ?? '',
-    pbi.status,
-    pbi.priority,
-    pbi.assignee ?? '',
-    pbi.team ?? '',
-    pbi.iteration ?? '',
-    pbi.story_points ?? null,
-    sortOrder,
-    now,
-    now
-  );
-  const pbiId = Number(info.lastInsertRowid);
-  stmts.setPbiKey.run(pbiId);
-  (pbi.tasks ?? []).forEach((t, tIdx) => insertTaskRecord(stmts, pbiId, t, tIdx, now));
-}
-
-function insertFeatureHierarchy(stmts, now, feature, pbis) {
-  const info = stmts.insertFeature.run(
-    feature.title,
-    feature.description,
-    feature.status,
-    feature.priority,
-    feature.assignee ?? '',
-    feature.team ?? '',
-    feature.iteration ?? '',
-    feature.target_date ?? null,
-    feature.sort_order ?? 0,
-    now,
-    now
-  );
-  const featureId = Number(info.lastInsertRowid);
-  stmts.setFeatureKey.run(featureId);
-  pbis.forEach((p, pIdx) => insertPbiRecord(stmts, featureId, p, pIdx, now));
-}
-
-export function seedDatabase(db) {
-  const count = db.prepare('SELECT COUNT(*) AS count FROM features').get().count;
-  if (count > 0) {
-    console.log(`Database already has ${count} feature(s). Skipping seed.`);
-    return false;
-  }
-
-  const now = nowIso();
-  const stmts = createSeedStatements(db);
-  const { insertTask, setTaskKey } = stmts;
-  const addFeature = (f, pbis) => insertFeatureHierarchy(stmts, now, f, pbis);
-
-  addFeature(
-    {
+const SEED_FEATURES = [
+  {
+    feature: {
       title: 'Core Project Hierarchy',
       description: 'Define the relational data model and APIs for Features, PBIs, and Tasks.',
       status: 'in_progress',
@@ -103,7 +15,7 @@ export function seedDatabase(db) {
       target_date: '2027-01-15',
       sort_order: 0,
     },
-    [
+    pbis: [
       {
         title: 'SQLite schema with cascade integrity',
         description: 'Store Features, PBIs, and Tasks in a single embedded database file.',
@@ -169,11 +81,10 @@ export function seedDatabase(db) {
           },
         ],
       },
-    ]
-  );
-
-  addFeature(
-    {
+    ],
+  },
+  {
+    feature: {
       title: 'Planning & Tracking Interface',
       description: 'Clean web app for browsing, filtering, and editing Features, PBIs, and Tasks.',
       status: 'planned',
@@ -184,7 +95,7 @@ export function seedDatabase(db) {
       target_date: '2027-02-01',
       sort_order: 1,
     },
-    [
+    pbis: [
       {
         title: 'Collapsible hierarchy tree view',
         description:
@@ -242,11 +153,10 @@ export function seedDatabase(db) {
           },
         ],
       },
-    ]
-  );
-
-  addFeature(
-    {
+    ],
+  },
+  {
+    feature: {
       title: 'Export & Backup Workflows',
       description: 'Keep local project data portable and easy to archive.',
       status: 'backlog',
@@ -257,7 +167,7 @@ export function seedDatabase(db) {
       target_date: null,
       sort_order: 2,
     },
-    [
+    pbis: [
       {
         title: 'JSON snapshot export',
         description: 'Download the entire project hierarchy for backups or external scripts.',
@@ -280,24 +190,49 @@ export function seedDatabase(db) {
           },
         ],
       },
-    ]
-  );
+    ],
+  },
+];
 
-  const standaloneInfo = insertTask.run(
-    null,
-    'Document local backup command in README',
-    'Add a short note explaining how to copy data/project-harness.db safely.',
-    'todo',
-    'low',
-    'Docs',
-    'Platform',
-    'Sprint 1',
-    0.5,
-    0,
-    now,
-    now
-  );
-  setTaskKey.run(Number(standaloneInfo.lastInsertRowid));
+export async function seedDatabase(db) {
+  const adapter = new LocalSqliteAdapter({ db });
+  const existing = await adapter.listItems('feature');
+  if (existing.length > 0) {
+    console.log(`Database already has ${existing.length} feature(s). Skipping seed.`);
+    return false;
+  }
+
+  for (const { feature, pbis } of SEED_FEATURES) {
+    const createdFeature = await adapter.createItem('feature', feature);
+    for (let pIdx = 0; pIdx < pbis.length; pIdx += 1) {
+      const { tasks = [], ...pbiFields } = pbis[pIdx];
+      const createdPbi = await adapter.createItem('pbi', {
+        ...pbiFields,
+        feature_id: createdFeature.id,
+        sort_order: pIdx,
+      });
+      for (let tIdx = 0; tIdx < tasks.length; tIdx += 1) {
+        await adapter.createItem('task', {
+          ...tasks[tIdx],
+          pbi_id: createdPbi.id,
+          sort_order: tIdx,
+        });
+      }
+    }
+  }
+
+  await adapter.createItem('task', {
+    pbi_id: null,
+    title: 'Document local backup command in README',
+    description: 'Add a short note explaining how to copy data/project-harness.db safely.',
+    status: 'todo',
+    priority: 'low',
+    assignee: 'Docs',
+    team: 'Platform',
+    iteration: 'Sprint 1',
+    estimate_hours: 0.5,
+    sort_order: 0,
+  });
 
   console.log('Seeded database with sample Features, PBIs, and Tasks.');
   return true;
@@ -305,6 +240,6 @@ export function seedDatabase(db) {
 
 if (import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   const db = openDatabase(DB_PATH);
-  seedDatabase(db);
+  await seedDatabase(db);
   db.close();
 }

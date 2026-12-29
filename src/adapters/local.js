@@ -1,16 +1,34 @@
-import {
-  DB_PATH,
-  FEATURE_STATUSES,
-  PBI_STATUSES,
-  PRIORITIES,
-  STATUS_LABELS,
-  TASK_STATUSES,
-} from '../config.js';
-import { getWorkspaceTree, nowIso, openDatabase, parseLabels } from '../db.js';
+import { DB_PATH } from '../config.js';
+import { nowIso, openDatabase } from '../db.js';
 import { ValidationError, parseId } from '../validation.js';
+import {
+  assertWorkItemKind,
+  buildHierarchyTree,
+  filterOptionsByQuery,
+  getPriorityOptions,
+  getStaticStatusOptions,
+  parseLabels,
+  unsupportedOptionsFieldError,
+} from '../work-items.js';
 import { SourceOfTruthAdapter } from './base.js';
 
-const TRANSIENT_UPDATE_FIELDS = new Set(['transition_id', 'rank_before', 'rank_after']);
+const TABLE_BY_KIND = {
+  feature: 'features',
+  pbi: 'pbis',
+  task: 'tasks',
+};
+
+const LABEL_BY_KIND = {
+  feature: 'Feature',
+  pbi: 'PBI',
+  task: 'Task',
+};
+
+const KEY_PREFIX_BY_KIND = {
+  feature: 'FEA-',
+  pbi: 'PBI-',
+  task: 'TSK-',
+};
 
 function serializeValue(key, val) {
   if (key === 'labels' && Array.isArray(val)) {
@@ -24,15 +42,13 @@ function hydrateRow(row) {
   return { ...row, labels: parseLabels(row.labels) };
 }
 
-function buildUpdate(table, id, data) {
-  const keys = Object.keys(data).filter(
-    (k) => data[k] !== undefined && !TRANSIENT_UPDATE_FIELDS.has(k)
-  );
+function buildUpdate(table, id, fields) {
+  const keys = Object.keys(fields).filter((k) => fields[k] !== undefined);
   if (keys.length === 0) {
     throw new ValidationError('No valid fields provided to update.');
   }
   const sets = keys.map((k) => `${k} = ?`);
-  const values = keys.map((k) => serializeValue(k, data[k]));
+  const values = keys.map((k) => serializeValue(k, fields[k]));
   sets.push('updated_at = ?');
   values.push(nowIso());
   values.push(id);
@@ -78,29 +94,12 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
 
   /** @param {{ field?: string, query?: string, kind?: string, id?: string }} [params] */
   async searchOptions({ field, query = '', kind = '' } = {}) {
-    const q = String(query ?? '')
-      .trim()
-      .toLowerCase();
-    const filterByQuery = (items) =>
-      q
-        ? items.filter(
-            (opt) => opt.value.toLowerCase().includes(q) || opt.label.toLowerCase().includes(q)
-          )
-        : items;
-
     if (field === 'status') {
-      const list =
-        kind === 'task' ? TASK_STATUSES : kind === 'pbi' ? PBI_STATUSES : FEATURE_STATUSES;
-      return filterByQuery(list.map((value) => ({ value, label: STATUS_LABELS[value] ?? value })));
+      return getStaticStatusOptions(kind, query);
     }
 
     if (field === 'priority') {
-      return filterByQuery(
-        PRIORITIES.map((value) => ({
-          value,
-          label: value.charAt(0).toUpperCase() + value.slice(1),
-        }))
-      );
+      return getPriorityOptions(query);
     }
 
     if (field === 'assignee' || field === 'team' || field === 'iteration') {
@@ -117,242 +116,216 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
            ORDER BY LOWER(${field}) ASC`
         )
         .all();
-      return filterByQuery(rows.map((r) => ({ value: r.val, label: r.val })));
+      return filterOptionsByQuery(
+        rows.map((r) => ({ value: r.val, label: r.val })),
+        query
+      );
     }
 
-    throw new ValidationError(
-      `Unsupported options field "${field}". Allowed: assignee, team, iteration, status, priority.`,
-      400,
-      { field, validOptions: ['assignee', 'team', 'iteration', 'status', 'priority'] }
-    );
+    throw unsupportedOptionsFieldError(field);
   }
 
   async getTree(filters = {}) {
-    return getWorkspaceTree(this.db, filters);
+    const features = await this.listItems('feature');
+    const pbis = await this.listItems('pbi');
+    const tasks = await this.listItems('task');
+    return buildHierarchyTree({ features, pbis, tasks }, filters);
   }
 
-  // ---------------- FEATURES ----------------
-  async listFeatures() {
-    return this.db.prepare('SELECT * FROM features ORDER BY sort_order ASC, id ASC').all();
-  }
+  async listItems(rawKind, options = {}) {
+    const kind = assertWorkItemKind(rawKind);
+    const table = TABLE_BY_KIND[kind];
 
-  async getFeature(rawId) {
-    const id = parseId(rawId, 'feature ID');
-    const feature = this.db.prepare('SELECT * FROM features WHERE id = ?').get(id);
-    if (!feature) throw new ValidationError('Feature not found.', 404);
-
-    const pbis = this.db
-      .prepare('SELECT * FROM pbis WHERE feature_id = ? ORDER BY sort_order ASC, id ASC')
-      .all(id);
-    const enrichedPbis = pbis.map((pbi) => ({
-      ...pbi,
-      tasks: this.db
-        .prepare('SELECT * FROM tasks WHERE pbi_id = ? ORDER BY sort_order ASC, id ASC')
-        .all(pbi.id),
-    }));
-    return { ...feature, pbis: enrichedPbis };
-  }
-
-  async createFeature(data) {
-    const now = nowIso();
-    const maxOrder = this.maxSortOrder(
-      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM features'
-    );
-
-    const info = this.db
-      .prepare(
-        `INSERT INTO features (title, description, status, priority, assignee, team, iteration, target_date, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        data.title,
-        data.description ?? '',
-        data.status,
-        data.priority,
-        data.assignee ?? '',
-        data.team ?? '',
-        data.iteration ?? '',
-        data.target_date ?? null,
-        data.sort_order ?? maxOrder + 1,
-        now,
-        now
-      );
-    const id = Number(info.lastInsertRowid);
-    this.db.prepare(`UPDATE features SET key = 'FEA-' || id WHERE id = ?`).run(id);
-    return this.db.prepare('SELECT * FROM features WHERE id = ?').get(id);
-  }
-
-  async updateFeature(rawId, data) {
-    const id = parseId(rawId, 'feature ID');
-    this.assertExists('features', id, 'Feature');
-    const { sql, values } = buildUpdate('features', id, data);
-    this.db.prepare(sql).run(...values);
-    return hydrateRow(this.db.prepare('SELECT * FROM features WHERE id = ?').get(id));
-  }
-
-  async deleteFeature(rawId) {
-    const id = parseId(rawId, 'feature ID');
-    const info = this.db.prepare('DELETE FROM features WHERE id = ?').run(id);
-    if (info.changes === 0) throw new ValidationError('Feature not found.', 404);
-    return { deleted: true, id };
-  }
-
-  // ---------------- PBIS ----------------
-  async listPbis({ featureId = null } = {}) {
-    if (featureId !== null && featureId !== undefined && featureId !== '') {
-      const parsed = parseId(featureId, 'feature_id');
+    if (kind === 'pbi' && options.featureId !== null && options.featureId !== undefined && options.featureId !== '') {
+      const parsed = parseId(options.featureId, 'feature_id');
       return this.db
         .prepare('SELECT * FROM pbis WHERE feature_id = ? ORDER BY sort_order ASC, id ASC')
-        .all(parsed);
+        .all(parsed)
+        .map(hydrateRow);
     }
-    return this.db.prepare('SELECT * FROM pbis ORDER BY sort_order ASC, id ASC').all();
+
+    if (kind === 'task') {
+      if (options.pbiId === 'null' || options.pbiId === null) {
+        return this.db
+          .prepare('SELECT * FROM tasks WHERE pbi_id IS NULL ORDER BY sort_order ASC, id ASC')
+          .all()
+          .map(hydrateRow);
+      }
+      if (options.pbiId !== undefined && options.pbiId !== '') {
+        const parsed = parseId(options.pbiId, 'pbi_id');
+        return this.db
+          .prepare('SELECT * FROM tasks WHERE pbi_id = ? ORDER BY sort_order ASC, id ASC')
+          .all(parsed)
+          .map(hydrateRow);
+      }
+    }
+
+    return this.db
+      .prepare(`SELECT * FROM ${table} ORDER BY sort_order ASC, id ASC`)
+      .all()
+      .map(hydrateRow);
   }
 
-  async getPbi(rawId) {
-    const id = parseId(rawId, 'PBI ID');
-    const pbi = this.db.prepare('SELECT * FROM pbis WHERE id = ?').get(id);
-    if (!pbi) throw new ValidationError('PBI not found.', 404);
-    const tasks = this.db
-      .prepare('SELECT * FROM tasks WHERE pbi_id = ? ORDER BY sort_order ASC, id ASC')
-      .all(id);
-    return { ...pbi, tasks };
-  }
+  async getItem(rawKind, rawId) {
+    const kind = assertWorkItemKind(rawKind);
+    const table = TABLE_BY_KIND[kind];
+    const label = LABEL_BY_KIND[kind];
+    const id = parseId(rawId, `${label} ID`);
+    const row = hydrateRow(this.db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id));
+    if (!row) throw new ValidationError(`${label} not found.`, 404);
 
-  async createPbi(data) {
-    const featureId = parseId(data.feature_id, 'feature_id');
-    this.assertExists('features', featureId, 'Parent feature');
-    const now = nowIso();
-    const maxOrder = this.maxSortOrder(
-      'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM pbis WHERE feature_id = ?',
-      featureId
-    );
-
-    const info = this.db
-      .prepare(
-        `INSERT INTO pbis (feature_id, title, description, acceptance_criteria, status, priority, assignee, team, iteration, story_points, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        featureId,
-        data.title,
-        data.description ?? '',
-        data.acceptance_criteria ?? '',
-        data.status,
-        data.priority,
-        data.assignee ?? '',
-        data.team ?? '',
-        data.iteration ?? '',
-        data.story_points ?? null,
-        data.sort_order ?? maxOrder + 1,
-        now,
-        now
+    if (kind === 'feature') {
+      const pbis = await this.listItems('pbi', { featureId: id });
+      const enrichedPbis = await Promise.all(
+        pbis.map(async (pbi) => ({
+          ...pbi,
+          tasks: await this.listItems('task', { pbiId: pbi.id }),
+        }))
       );
-    const id = Number(info.lastInsertRowid);
-    this.db.prepare(`UPDATE pbis SET key = 'PBI-' || id WHERE id = ?`).run(id);
-    return this.db.prepare('SELECT * FROM pbis WHERE id = ?').get(id);
+      return { ...row, pbis: enrichedPbis };
+    }
+
+    if (kind === 'pbi') {
+      const tasks = await this.listItems('task', { pbiId: id });
+      return { ...row, tasks };
+    }
+
+    return row;
   }
 
-  async updatePbi(rawId, data) {
-    const id = parseId(rawId, 'PBI ID');
-    this.assertExists('pbis', id, 'PBI');
-    const next = { ...data };
-    if (next.feature_id !== undefined) {
+  async createItem(rawKind, fields = {}) {
+    const kind = assertWorkItemKind(rawKind);
+    const table = TABLE_BY_KIND[kind];
+    const prefix = KEY_PREFIX_BY_KIND[kind];
+    const now = nowIso();
+    const labelsJson = JSON.stringify(parseLabels(fields.labels));
+    let id;
+
+    if (kind === 'feature') {
+      const maxOrder = this.maxSortOrder(
+        'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM features'
+      );
+      const info = this.db
+        .prepare(
+          `INSERT INTO features (title, description, status, priority, assignee, team, iteration, labels, target_date, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          fields.title,
+          fields.description ?? '',
+          fields.status,
+          fields.priority,
+          fields.assignee ?? '',
+          fields.team ?? '',
+          fields.iteration ?? '',
+          labelsJson,
+          fields.target_date ?? null,
+          fields.sort_order ?? maxOrder + 1,
+          now,
+          now
+        );
+      id = Number(info.lastInsertRowid);
+    } else if (kind === 'pbi') {
+      const featureId = parseId(fields.feature_id, 'feature_id');
+      this.assertExists('features', featureId, 'Parent feature');
+      const maxOrder = this.maxSortOrder(
+        'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM pbis WHERE feature_id = ?',
+        featureId
+      );
+      const info = this.db
+        .prepare(
+          `INSERT INTO pbis (feature_id, title, description, acceptance_criteria, status, priority, assignee, team, iteration, labels, story_points, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          featureId,
+          fields.title,
+          fields.description ?? '',
+          fields.acceptance_criteria ?? '',
+          fields.status,
+          fields.priority,
+          fields.assignee ?? '',
+          fields.team ?? '',
+          fields.iteration ?? '',
+          labelsJson,
+          fields.story_points ?? null,
+          fields.sort_order ?? maxOrder + 1,
+          now,
+          now
+        );
+      id = Number(info.lastInsertRowid);
+    } else {
+      const pbiId =
+        fields.pbi_id === null || fields.pbi_id === undefined
+          ? null
+          : parseId(fields.pbi_id, 'pbi_id');
+      if (pbiId !== null) {
+        this.assertExists('pbis', pbiId, 'Parent PBI');
+      }
+      const maxOrder =
+        pbiId === null
+          ? this.maxSortOrder(
+              'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id IS NULL'
+            )
+          : this.maxSortOrder(
+              'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id = ?',
+              pbiId
+            );
+      const info = this.db
+        .prepare(
+          `INSERT INTO tasks (pbi_id, title, description, status, priority, assignee, team, iteration, labels, estimate_hours, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          pbiId,
+          fields.title,
+          fields.description ?? '',
+          fields.status,
+          fields.priority,
+          fields.assignee ?? '',
+          fields.team ?? '',
+          fields.iteration ?? '',
+          labelsJson,
+          fields.estimate_hours ?? null,
+          fields.sort_order ?? maxOrder + 1,
+          now,
+          now
+        );
+      id = Number(info.lastInsertRowid);
+    }
+
+    this.db.prepare(`UPDATE ${table} SET key = ? || id WHERE id = ?`).run(prefix, id);
+    return hydrateRow(this.db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id));
+  }
+
+  async updateItem(rawKind, rawId, fields = {}) {
+    const kind = assertWorkItemKind(rawKind);
+    const table = TABLE_BY_KIND[kind];
+    const label = LABEL_BY_KIND[kind];
+    const id = parseId(rawId, `${label} ID`);
+    this.assertExists(table, id, label);
+
+    const next = { ...fields };
+    if (kind === 'pbi' && next.feature_id !== undefined) {
       next.feature_id = parseId(next.feature_id, 'feature_id');
       this.assertExists('features', next.feature_id, 'Parent feature');
-    }
-    const { sql, values } = buildUpdate('pbis', id, next);
-    this.db.prepare(sql).run(...values);
-    return this.db.prepare('SELECT * FROM pbis WHERE id = ?').get(id);
-  }
-
-  async deletePbi(rawId) {
-    const id = parseId(rawId, 'PBI ID');
-    const info = this.db.prepare('DELETE FROM pbis WHERE id = ?').run(id);
-    if (info.changes === 0) throw new ValidationError('PBI not found.', 404);
-    return { deleted: true, id };
-  }
-
-  // ---------------- TASKS ----------------
-  async listTasks({ pbiId = undefined } = {}) {
-    if (pbiId === 'null' || pbiId === null) {
-      return this.db
-        .prepare('SELECT * FROM tasks WHERE pbi_id IS NULL ORDER BY sort_order ASC, id ASC')
-        .all();
-    }
-    if (pbiId !== undefined && pbiId !== '') {
-      const parsed = parseId(pbiId, 'pbi_id');
-      return this.db
-        .prepare('SELECT * FROM tasks WHERE pbi_id = ? ORDER BY sort_order ASC, id ASC')
-        .all(parsed);
-    }
-    return this.db.prepare('SELECT * FROM tasks ORDER BY sort_order ASC, id ASC').all();
-  }
-
-  async getTask(rawId) {
-    const id = parseId(rawId, 'task ID');
-    const task = this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-    if (!task) throw new ValidationError('Task not found.', 404);
-    return task;
-  }
-
-  async createTask(data) {
-    const pbiId =
-      data.pbi_id === null || data.pbi_id === undefined ? null : parseId(data.pbi_id, 'pbi_id');
-    if (pbiId !== null) {
-      this.assertExists('pbis', pbiId, 'Parent PBI');
-    }
-    const now = nowIso();
-    const maxOrder =
-      pbiId === null
-        ? this.maxSortOrder(
-            'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id IS NULL'
-          )
-        : this.maxSortOrder(
-            'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM tasks WHERE pbi_id = ?',
-            pbiId
-          );
-
-    const info = this.db
-      .prepare(
-        `INSERT INTO tasks (pbi_id, title, description, status, priority, assignee, team, iteration, estimate_hours, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        pbiId,
-        data.title,
-        data.description ?? '',
-        data.status,
-        data.priority,
-        data.assignee ?? '',
-        data.team ?? '',
-        data.iteration ?? '',
-        data.estimate_hours ?? null,
-        data.sort_order ?? maxOrder + 1,
-        now,
-        now
-      );
-    const id = Number(info.lastInsertRowid);
-    this.db.prepare(`UPDATE tasks SET key = 'TSK-' || id WHERE id = ?`).run(id);
-    return this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
-  }
-
-  async updateTask(rawId, data) {
-    const id = parseId(rawId, 'task ID');
-    this.assertExists('tasks', id, 'Task');
-    const next = { ...data };
-    if (next.pbi_id !== undefined && next.pbi_id !== null) {
+    } else if (kind === 'task' && next.pbi_id !== undefined && next.pbi_id !== null) {
       next.pbi_id = parseId(next.pbi_id, 'pbi_id');
       this.assertExists('pbis', next.pbi_id, 'Parent PBI');
     }
-    const { sql, values } = buildUpdate('tasks', id, next);
+
+    const { sql, values } = buildUpdate(table, id, next);
     this.db.prepare(sql).run(...values);
-    return hydrateRow(this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id));
+    return hydrateRow(this.db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id));
   }
 
-  async deleteTask(rawId) {
-    const id = parseId(rawId, 'task ID');
-    const info = this.db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
-    if (info.changes === 0) throw new ValidationError('Task not found.', 404);
+  async deleteItem(rawKind, rawId) {
+    const kind = assertWorkItemKind(rawKind);
+    const table = TABLE_BY_KIND[kind];
+    const label = LABEL_BY_KIND[kind];
+    const id = parseId(rawId, `${label} ID`);
+    const info = this.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
+    if (info.changes === 0) throw new ValidationError(`${label} not found.`, 404);
     return { deleted: true, id };
   }
 

@@ -47,6 +47,8 @@ describe('Project Harness REST API', () => {
       'status',
       'team',
       'iteration',
+      'priority',
+      'labels',
     ]);
 
     const page = await fetch(`${baseUrl}/`);
@@ -251,12 +253,12 @@ describe('Project Harness REST API', () => {
     assert.equal(delFeature.status, 200);
   });
 
-  it('seeds an empty database once and skips re-seeding when data already exists', () => {
+  it('seeds an empty database once and skips re-seeding when data already exists', async () => {
     const db = openDatabase(':memory:');
     try {
-      const firstRun = seedDatabase(db);
+      const firstRun = await seedDatabase(db);
       assert.equal(firstRun, true);
-      const secondRun = seedDatabase(db);
+      const secondRun = await seedDatabase(db);
       assert.equal(secondRun, false);
     } finally {
       db.close();
@@ -272,6 +274,16 @@ describe('Project Harness REST API', () => {
     });
     assert.equal(f.status, 201);
     const fid = f.json.feature.id;
+    assert.deepEqual(f.json.feature.labels, ['jira-sync', 'backend']);
+
+    const distractor = await req('POST', '/api/features', {
+      title: 'Unrelated Feature',
+      assignee: 'Morgan',
+      team: 'Infra',
+      labels: ['ops'],
+    });
+    assert.equal(distractor.status, 201);
+    const did = distractor.json.feature.id;
 
     // Labels update returns array
     const patched = await req('PATCH', `/api/features/${fid}`, {
@@ -280,16 +292,19 @@ describe('Project Harness REST API', () => {
     assert.equal(patched.status, 200);
     assert.deepEqual(patched.json.feature.labels, ['jira-sync', 'frontend']);
 
-    // Filter by assignee, team, label
+    // Filter by assignee, team, label (must include match and exclude distractor)
     const byAssignee = await req('GET', '/api/tree?assignee=Taylor');
     assert.ok(byAssignee.json.features.some((x) => x.id === fid));
+    assert.ok(!byAssignee.json.features.some((x) => x.id === did));
     assert.ok(byAssignee.json.stats.assignees.includes('Taylor'));
 
     const byTeam = await req('GET', '/api/tree?team=Search');
     assert.ok(byTeam.json.features.some((x) => x.id === fid));
+    assert.ok(!byTeam.json.features.some((x) => x.id === did));
 
     const byLabel = await req('GET', '/api/tree?label=frontend');
     assert.ok(byLabel.json.features.some((x) => x.id === fid));
+    assert.ok(!byLabel.json.features.some((x) => x.id === did));
     assert.ok(byLabel.json.stats.labels.includes('frontend'));
 
     // Comments CRUD

@@ -1,13 +1,14 @@
 import { GITLAB_CONFIG } from '../config.js';
-import { buildTreeFromCollections } from '../db.js';
 import { ValidationError } from '../validation.js';
-import { SourceOfTruthAdapter } from './base.js';
 import {
+  assertWorkItemKind,
+  buildHierarchyTree,
   filterOptionsByQuery,
   getPriorityOptions,
   getStaticStatusOptions,
   unsupportedOptionsFieldError,
-} from './options.js';
+} from '../work-items.js';
+import { SourceOfTruthAdapter } from './base.js';
 
 function getScopedLabel(labels, prefix) {
   const found = (labels ?? []).find((l) => l.startsWith(prefix));
@@ -113,6 +114,16 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     const assignee = assigneeObj ? (assigneeObj.name ?? assigneeObj.username ?? '') : '';
     const iteration = issue.iteration?.title ?? issue.milestone?.title ?? '';
 
+    const isInternalLabel = (l) =>
+      l === this.config.featureLabel ||
+      l === this.config.pbiLabel ||
+      l === this.config.taskLabel ||
+      l.startsWith(this.config.statusPrefix) ||
+      l.startsWith(this.config.priorityPrefix) ||
+      l.startsWith(this.config.teamPrefix) ||
+      l.startsWith(this.config.parentPrefix);
+    const freeformLabels = labels.filter((l) => !isInternalLabel(l));
+
     const common = {
       id: String(issue.iid),
       key: `#${issue.iid}`,
@@ -123,6 +134,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
       assignee,
       team,
       iteration,
+      labels: freeformLabels,
       sort_order: 0,
       created_at: issue.created_at ?? new Date().toISOString(),
       updated_at: issue.updated_at ?? new Date().toISOString(),
@@ -293,6 +305,22 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
       labels = replaceScopedLabel(labels, this.config.parentPrefix, data.pbi_id ?? '');
     }
 
+    if (data.labels !== undefined) {
+      const isInternalLabel = (l) =>
+        l === this.config.featureLabel ||
+        l === this.config.pbiLabel ||
+        l === this.config.taskLabel ||
+        l.startsWith(this.config.statusPrefix) ||
+        l.startsWith(this.config.priorityPrefix) ||
+        l.startsWith(this.config.teamPrefix) ||
+        l.startsWith(this.config.parentPrefix);
+      const internalLabels = labels.filter((l) => isInternalLabel(l));
+      const freeform = (Array.isArray(data.labels) ? data.labels : [])
+        .map((l) => String(l ?? '').trim())
+        .filter((l) => l && !isInternalLabel(l));
+      labels = [...internalLabels, ...freeform];
+    }
+
     payload.labels = labels.join(',');
 
     if (data.assignee !== undefined) {
@@ -336,123 +364,71 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
       else tasks.push(mapped);
     }
 
-    return buildTreeFromCollections({ features, pbis, tasks }, filters);
+    return buildHierarchyTree({ features, pbis, tasks }, filters);
   }
 
-  async listFeatures() {
+  /** @param {string} rawKind @param {Record<string, any>} [options] */
+  async listItems(rawKind, options = {}) {
+    const kind = assertWorkItemKind(rawKind);
     const issues = await this.fetchIssues();
-    return issues
-      .filter((i) => this.classifyKind(i) === 'feature')
-      .map((i) => this.mapIssue(i, 'feature'));
-  }
+    const mapped = issues
+      .filter((i) => this.classifyKind(i) === kind)
+      .map((i) => this.mapIssue(i, kind));
 
-  async getFeature(id) {
-    const issue = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`);
-    const tree = await this.getTree();
-    const match = tree.features.find((f) => f.id === String(issue.iid));
-    return match ?? { ...this.mapIssue(issue, 'feature'), pbis: [] };
-  }
-
-  async createFeature(data) {
-    const body = await this.buildIssuePayload(data, 'feature', []);
-    const created = await this.request(`${this.projectPath()}/issues`, { method: 'POST', body });
-    return this.mapIssue(created, 'feature');
-  }
-
-  async updateFeature(id, data) {
-    const existing = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`);
-    const body = await this.buildIssuePayload(data, 'feature', existing.labels ?? []);
-    const updated = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body,
-    });
-    return this.mapIssue(updated, 'feature');
-  }
-
-  async deleteFeature(id) {
-    await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-    return { deleted: true, id };
-  }
-
-  /** @param {{ featureId?: any }} [options] */
-  async listPbis({ featureId = null } = {}) {
-    const issues = await this.fetchIssues();
-    const pbis = issues
-      .filter((i) => this.classifyKind(i) === 'pbi')
-      .map((i) => this.mapIssue(i, 'pbi'));
-    if (featureId) return pbis.filter((p) => String(p.feature_id) === String(featureId));
-    return pbis;
-  }
-
-  async getPbi(id) {
-    const issue = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`);
-    const mapped = this.mapIssue(issue, 'pbi');
-    const tasks = await this.listTasks({ pbiId: String(issue.iid) });
-    return { ...mapped, tasks };
-  }
-
-  async createPbi(data) {
-    const body = await this.buildIssuePayload(data, 'pbi', []);
-    const created = await this.request(`${this.projectPath()}/issues`, { method: 'POST', body });
-    return this.mapIssue(created, 'pbi');
-  }
-
-  async updatePbi(id, data) {
-    const existing = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`);
-    const body = await this.buildIssuePayload(data, 'pbi', existing.labels ?? []);
-    const updated = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body,
-    });
-    return this.mapIssue(updated, 'pbi');
-  }
-
-  async deletePbi(id) {
-    await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-    return { deleted: true, id };
-  }
-
-  /** @param {{ pbiId?: any }} [options] */
-  async listTasks({ pbiId = undefined } = {}) {
-    const issues = await this.fetchIssues();
-    const tasks = issues
-      .filter((i) => this.classifyKind(i) === 'task')
-      .map((i) => this.mapIssue(i, 'task'));
-    if (pbiId === 'null' || pbiId === null) {
-      return tasks.filter((t) => !t.pbi_id);
+    if (kind === 'pbi' && options.featureId) {
+      return mapped.filter((p) => String(p.feature_id) === String(options.featureId));
     }
-    if (pbiId !== undefined && pbiId !== '') {
-      return tasks.filter((t) => String(t.pbi_id) === String(pbiId));
+    if (kind === 'task') {
+      if (options.pbiId === 'null' || options.pbiId === null) {
+        return mapped.filter((t) => !t.pbi_id);
+      }
+      if (options.pbiId !== undefined && options.pbiId !== '') {
+        return mapped.filter((t) => String(t.pbi_id) === String(options.pbiId));
+      }
     }
-    return tasks;
+    return mapped;
   }
 
-  async getTask(id) {
+  /** @param {string} rawKind @param {any} id */
+  async getItem(rawKind, id) {
+    const kind = assertWorkItemKind(rawKind);
     const issue = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`);
+    if (kind === 'feature') {
+      const tree = await this.getTree();
+      const match = tree.features.find((f) => f.id === String(issue.iid));
+      return match ?? { ...this.mapIssue(issue, 'feature'), pbis: [] };
+    }
+    if (kind === 'pbi') {
+      const mapped = this.mapIssue(issue, 'pbi');
+      const tasks = await this.listItems('task', { pbiId: String(issue.iid) });
+      return { ...mapped, tasks };
+    }
     return this.mapIssue(issue, 'task');
   }
 
-  async createTask(data) {
-    const body = await this.buildIssuePayload(data, 'task', []);
+  /** @param {string} rawKind @param {Record<string, any>} fields */
+  async createItem(rawKind, fields = {}) {
+    const kind = assertWorkItemKind(rawKind);
+    const body = await this.buildIssuePayload(fields, kind, []);
     const created = await this.request(`${this.projectPath()}/issues`, { method: 'POST', body });
-    return this.mapIssue(created, 'task');
+    return this.mapIssue(created, kind);
   }
 
-  async updateTask(id, data) {
+  /** @param {string} rawKind @param {any} id @param {Record<string, any>} fields */
+  async updateItem(rawKind, id, fields = {}) {
+    const kind = assertWorkItemKind(rawKind);
     const existing = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`);
-    const body = await this.buildIssuePayload(data, 'task', existing.labels ?? []);
+    const body = await this.buildIssuePayload(fields, kind, existing.labels ?? []);
     const updated = await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body,
     });
-    return this.mapIssue(updated, 'task');
+    return this.mapIssue(updated, kind);
   }
 
-  async deleteTask(id) {
+  /** @param {string} rawKind @param {any} id */
+  async deleteItem(rawKind, id) {
+    assertWorkItemKind(rawKind);
     await this.request(`${this.projectPath()}/issues/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
