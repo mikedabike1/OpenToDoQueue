@@ -27,9 +27,12 @@ export const JIRA_CONFIG = {
   featureIssueType: process.env.JIRA_FEATURE_ISSUE_TYPE ?? 'Epic',
   pbiIssueType: process.env.JIRA_PBI_ISSUE_TYPE ?? 'Story',
   taskIssueType: process.env.JIRA_TASK_ISSUE_TYPE ?? 'Sub-task',
+  standaloneTaskIssueType: process.env.JIRA_STANDALONE_TASK_ISSUE_TYPE ?? 'Task',
   sprintField: process.env.JIRA_SPRINT_FIELD ?? 'customfield_10020',
   teamField: process.env.JIRA_TEAM_FIELD ?? 'customfield_10001',
   storyPointsField: process.env.JIRA_STORY_POINTS_FIELD ?? 'customfield_10016',
+  acceptanceCriteriaField: process.env.JIRA_ACCEPTANCE_CRITERIA_FIELD ?? '',
+  cacheTtlMs: Number.parseInt(process.env.JIRA_CACHE_TTL_MS ?? '15000', 10),
 };
 
 export const GITLAB_CONFIG = {
@@ -48,7 +51,15 @@ export const GITLAB_CONFIG = {
 
 export const FEATURE_STATUSES = ['backlog', 'planned', 'in_progress', 'review', 'done'];
 export const PBI_STATUSES = ['backlog', 'planned', 'in_progress', 'review', 'done'];
-export const TASK_STATUSES = ['todo', 'in_progress', 'blocked', 'done'];
+export const TASK_STATUSES = [
+  'todo',
+  'in_planning',
+  'implementation',
+  'ready_for_review',
+  'blocked',
+  'done',
+];
+export const AGENT_TASK_STATUSES = ['in_planning', 'implementation', 'ready_for_review'];
 export const PRIORITIES = ['low', 'medium', 'high', 'critical'];
 
 export const STATUS_LABELS = {
@@ -56,7 +67,18 @@ export const STATUS_LABELS = {
   planned: 'Planned',
   todo: 'To Do',
   in_progress: 'In Progress',
+  in_planning: 'In Planning',
+  implementation: 'Implementation',
+  ready_for_review: 'Ready for Review',
   review: 'In Review',
   blocked: 'Blocked',
   done: 'Done',
+};
+
+const agentWorkdir = process.env.AGENT_WORKDIR ?? process.env.CLAUDE_WORKDIR;
+
+export const AGENT_CONFIG = {
+  bin: process.env.AGENT_BIN ?? process.env.CLAUDE_BIN ?? 'claude',
+  workdir: agentWorkdir ? path.resolve(agentWorkdir) : ROOT_DIR,
+  extraArgs: (process.env.AGENT_ARGS ?? process.env.CLAUDE_ARGS ?? '').split(/\s+/).filter(Boolean),
 };

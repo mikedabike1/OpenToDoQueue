@@ -29,6 +29,79 @@ function ensureColumn(db, table, column, definition) {
   }
 }
 
+const TASKS_TABLE_DDL = `
+  CREATE TABLE IF NOT EXISTS tasks (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    key            TEXT UNIQUE,
+    pbi_id         INTEGER,
+    title          TEXT NOT NULL,
+    description    TEXT NOT NULL DEFAULT '',
+    status         TEXT NOT NULL DEFAULT 'todo'
+                   CHECK (status IN ('todo', 'in_planning', 'implementation', 'ready_for_review', 'blocked', 'done')),
+    priority       TEXT NOT NULL DEFAULT 'medium'
+                   CHECK (priority IN ('low', 'medium', 'high', 'critical')),
+    assignee       TEXT NOT NULL DEFAULT '',
+    team           TEXT NOT NULL DEFAULT '',
+    iteration      TEXT NOT NULL DEFAULT '',
+    estimate_hours REAL,
+    sort_order     INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    FOREIGN KEY (pbi_id) REFERENCES pbis(id) ON DELETE CASCADE
+  );
+`;
+
+export function migrateLegacyTasksTable(db) {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+    .get();
+  if (!row || row.sql.includes('in_planning')) return false;
+
+  ensureColumn(db, 'tasks', 'team', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'tasks', 'iteration', "TEXT NOT NULL DEFAULT ''");
+
+  db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      CREATE TABLE tasks_migrated (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        key            TEXT UNIQUE,
+        pbi_id         INTEGER,
+        title          TEXT NOT NULL,
+        description    TEXT NOT NULL DEFAULT '',
+        status         TEXT NOT NULL DEFAULT 'todo'
+                       CHECK (status IN ('todo', 'in_planning', 'implementation', 'ready_for_review', 'blocked', 'done')),
+        priority       TEXT NOT NULL DEFAULT 'medium'
+                       CHECK (priority IN ('low', 'medium', 'high', 'critical')),
+        assignee       TEXT NOT NULL DEFAULT '',
+        team           TEXT NOT NULL DEFAULT '',
+        iteration      TEXT NOT NULL DEFAULT '',
+        estimate_hours REAL,
+        sort_order     INTEGER NOT NULL DEFAULT 0,
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL,
+        FOREIGN KEY (pbi_id) REFERENCES pbis(id) ON DELETE CASCADE
+      );
+      INSERT INTO tasks_migrated (
+        id, key, pbi_id, title, description, status, priority,
+        assignee, team, iteration, estimate_hours, sort_order, created_at, updated_at
+      )
+      SELECT
+        id, key, pbi_id, title, description,
+        CASE WHEN status = 'in_progress' THEN 'implementation' ELSE status END,
+        priority, assignee, team, iteration, estimate_hours, sort_order, created_at, updated_at
+      FROM tasks;
+      DROP TABLE tasks;
+      ALTER TABLE tasks_migrated RENAME TO tasks;
+      COMMIT;
+    `);
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+  return true;
+}
+
 export function migrate(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS features (
@@ -70,26 +143,20 @@ export function migrate(db) {
       FOREIGN KEY (feature_id) REFERENCES features(id) ON DELETE CASCADE
     );
 
-    CREATE TABLE IF NOT EXISTS tasks (
-      id             INTEGER PRIMARY KEY AUTOINCREMENT,
-      key            TEXT UNIQUE,
-      pbi_id         INTEGER,
-      title          TEXT NOT NULL,
-      description    TEXT NOT NULL DEFAULT '',
-      status         TEXT NOT NULL DEFAULT 'todo'
-                     CHECK (status IN ('todo', 'in_progress', 'blocked', 'done')),
-      priority       TEXT NOT NULL DEFAULT 'medium'
-                     CHECK (priority IN ('low', 'medium', 'high', 'critical')),
-      assignee       TEXT NOT NULL DEFAULT '',
-      team           TEXT NOT NULL DEFAULT '',
-      iteration      TEXT NOT NULL DEFAULT '',
-      estimate_hours REAL,
-      sort_order     INTEGER NOT NULL DEFAULT 0,
-      created_at     TEXT NOT NULL,
-      updated_at     TEXT NOT NULL,
-      FOREIGN KEY (pbi_id) REFERENCES pbis(id) ON DELETE CASCADE
-    );
+    ${TASKS_TABLE_DDL}
 
+    CREATE TABLE IF NOT EXISTS agent_task_sessions (
+      task_id      TEXT PRIMARY KEY,
+      session_name TEXT NOT NULL,
+      stage        TEXT NOT NULL,
+      has_history  INTEGER NOT NULL DEFAULT 0,
+      updated_at   TEXT NOT NULL
+    );
+  `);
+
+  migrateLegacyTasksTable(db);
+
+  db.exec(`
     CREATE INDEX IF NOT EXISTS idx_pbis_feature_id ON pbis(feature_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_pbi_id ON tasks(pbi_id);
     CREATE INDEX IF NOT EXISTS idx_features_status ON features(status);
@@ -108,6 +175,33 @@ export function migrate(db) {
 
   ensureColumn(db, 'tasks', 'team', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'tasks', 'iteration', "TEXT NOT NULL DEFAULT ''");
+
+  ensureColumn(db, 'features', 'labels', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'pbis', 'labels', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'tasks', 'labels', "TEXT NOT NULL DEFAULT '[]'");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS comments (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_kind  TEXT NOT NULL,
+      item_id    TEXT NOT NULL,
+      author     TEXT NOT NULL DEFAULT 'Local User',
+      body       TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS issue_links (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_key TEXT NOT NULL,
+      target_key TEXT NOT NULL,
+      link_type  TEXT NOT NULL DEFAULT 'Relates',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_comments_item ON comments(item_kind, item_id);
+    CREATE INDEX IF NOT EXISTS idx_issue_links_source ON issue_links(source_key);
+    CREATE INDEX IF NOT EXISTS idx_issue_links_target ON issue_links(target_key);
+  `);
 }
 
 export function nowIso() {
@@ -149,16 +243,55 @@ function groupPbisByFeature(pbis, tasksByPbi) {
   return pbisByFeature;
 }
 
-function createItemFilter({ search = '', status = '', priority = '', iteration = '' }) {
+export function parseLabels(raw) {
+  if (Array.isArray(raw)) return raw.map((s) => String(s).trim()).filter(Boolean);
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed.map((s) => String(s).trim()).filter(Boolean) : [];
+      } catch {
+        return [];
+      }
+    }
+    return trimmed
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function createItemFilter({
+  search = '',
+  status = '',
+  priority = '',
+  iteration = '',
+  assignee = '',
+  team = '',
+  label = '',
+}) {
   const q = search.trim().toLowerCase();
   const iterFilter = iteration.trim().toLowerCase();
-  const hasAttributeFilter = Boolean(status || priority || iterFilter);
+  const assigneeFilter = assignee.trim().toLowerCase();
+  const teamFilter = team.trim().toLowerCase();
+  const labelFilter = label.trim().toLowerCase();
+  const hasAttributeFilter = Boolean(
+    status || priority || iterFilter || assigneeFilter || teamFilter || labelFilter
+  );
   const hasFilter = Boolean(q || hasAttributeFilter);
 
   const matches = (item) => {
+    const itemLabels = parseLabels(item.labels);
     if (priority && item.priority !== priority) return false;
     if (status && item.status !== status) return false;
     if (iterFilter && (item.iteration ?? '').trim().toLowerCase() !== iterFilter) return false;
+    if (assigneeFilter && (item.assignee ?? '').trim().toLowerCase() !== assigneeFilter)
+      return false;
+    if (teamFilter && (item.team ?? '').trim().toLowerCase() !== teamFilter) return false;
+    if (labelFilter && !itemLabels.some((l) => l.toLowerCase() === labelFilter)) return false;
     if (!q) return true;
     const hay = [
       item.key,
@@ -168,6 +301,7 @@ function createItemFilter({ search = '', status = '', priority = '', iteration =
       item.assignee,
       item.team,
       item.iteration,
+      ...itemLabels,
     ]
       .filter(Boolean)
       .join(' ')
@@ -205,6 +339,16 @@ function collectUniqueValues(items, field) {
   return [...values].sort((a, b) => a.localeCompare(b));
 }
 
+function collectUniqueLabels(items) {
+  const values = new Set();
+  for (const item of items) {
+    for (const label of parseLabels(item.labels)) {
+      values.add(label);
+    }
+  }
+  return [...values].sort((a, b) => a.localeCompare(b));
+}
+
 function computeWorkspaceStats({ features, pbis, tasks, standaloneCount }) {
   const allItems = [...features, ...pbis, ...tasks];
   return {
@@ -222,12 +366,16 @@ function computeWorkspaceStats({ features, pbis, tasks, standaloneCount }) {
     tasks: {
       total: tasks.length,
       done: tasks.filter((t) => t.status === 'done').length,
-      inProgress: tasks.filter((t) => t.status === 'in_progress').length,
+      inProgress: tasks.filter((t) =>
+        ['in_planning', 'implementation', 'ready_for_review'].includes(t.status)
+      ).length,
       blocked: tasks.filter((t) => t.status === 'blocked').length,
       standalone: standaloneCount,
     },
     iterations: collectUniqueValues(allItems, 'iteration'),
     teams: collectUniqueValues(allItems, 'team'),
+    assignees: collectUniqueValues(allItems, 'assignee'),
+    labels: collectUniqueLabels(allItems),
   };
 }
 
@@ -272,9 +420,16 @@ export function buildTreeFromCollections({ features = [], pbis = [], tasks = [] 
 }
 
 export function getWorkspaceTree(db, filters = {}) {
-  const features = db.prepare('SELECT * FROM features ORDER BY sort_order ASC, id ASC').all();
-  const pbis = db.prepare('SELECT * FROM pbis ORDER BY sort_order ASC, id ASC').all();
-  const tasks = db.prepare('SELECT * FROM tasks ORDER BY sort_order ASC, id ASC').all();
+  const hydrate = (row) => ({ ...row, labels: parseLabels(row.labels) });
+  const features = db
+    .prepare('SELECT * FROM features ORDER BY sort_order ASC, id ASC')
+    .all()
+    .map(hydrate);
+  const pbis = db.prepare('SELECT * FROM pbis ORDER BY sort_order ASC, id ASC').all().map(hydrate);
+  const tasks = db
+    .prepare('SELECT * FROM tasks ORDER BY sort_order ASC, id ASC')
+    .all()
+    .map(hydrate);
 
   return buildTreeFromCollections({ features, pbis, tasks }, filters);
 }

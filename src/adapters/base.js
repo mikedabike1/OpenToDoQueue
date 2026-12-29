@@ -6,7 +6,7 @@
  * - description (string)
  * - assignee    (string)
  * - status      (enum: feature/pbi -> backlog|planned|in_progress|review|done;
- *                      task        -> todo|in_progress|blocked|done)
+ *                      task        -> todo|in_planning|implementation|ready_for_review|blocked|done)
  * - team        (string)
  * - iteration   (string — sprint or iteration name)
  * - priority    (enum: low|medium|high|critical)
@@ -184,6 +184,54 @@ export class SourceOfTruthAdapter {
    */
   async deleteTask(_id) {
     throw new Error(`${this.constructor.name} must implement deleteTask()`);
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @returns {Promise<any>}
+   */
+  async listComments(_kind, _id) {
+    return [];
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @param {any} _body
+   * @returns {Promise<any>}
+   */
+  async addComment(_kind, _id, _body) {
+    throw new Error(`${this.constructor.name} does not support adding comments.`);
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @returns {Promise<any>}
+   */
+  async listIssueLinks(_kind, _id) {
+    return [];
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @param {any} _data
+   * @returns {Promise<any>}
+   */
+  async addIssueLink(_kind, _id, _data) {
+    throw new Error(`${this.constructor.name} does not support creating issue links.`);
+  }
+
+  /**
+   * @param {any} _kind
+   * @param {any} _id
+   * @param {any} _linkId
+   * @returns {Promise<any>}
+   */
+  async removeIssueLink(_kind, _id, _linkId) {
+    throw new Error(`${this.constructor.name} does not support deleting issue links.`);
   }
 
   async close() {

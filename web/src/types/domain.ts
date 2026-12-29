@@ -3,8 +3,32 @@ export type WorkItemKind = 'feature' | 'pbi' | 'task';
 export type Priority = 'low' | 'medium' | 'high' | 'critical';
 
 export type WorkItemStatus = 'backlog' | 'planned' | 'in_progress' | 'review' | 'done';
-export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
+export type TaskStatus =
+  'todo' | 'in_planning' | 'implementation' | 'ready_for_review' | 'blocked' | 'done';
 export type AnyStatus = WorkItemStatus | TaskStatus;
+
+export type AgentSessionState = 'running' | 'completed' | 'needs_input' | 'error' | 'stopped';
+
+export interface AgentSessionSummary {
+  taskId: string;
+  taskKey: string;
+  taskTitle: string;
+  stage: TaskStatus;
+  sessionName: string;
+  state: AgentSessionState;
+  reason: string;
+  active: boolean;
+  pid: number | null;
+  exitCode: number | null;
+  command: string;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export interface AgentSessionSnapshot {
+  session: AgentSessionSummary | null;
+  buffer: string;
+}
 
 export type ViewMode = 'hierarchy' | 'board';
 export type DrillLevel = 0 | 1 | 2;
@@ -22,6 +46,26 @@ export interface BaseWorkItem {
   sort_order: number;
   created_at?: string;
   updated_at?: string;
+  external_url?: string;
+  issue_type?: string;
+  labels?: string[];
+  components?: string[];
+}
+
+export interface CommentItem {
+  id: string | number;
+  item_id?: string | number;
+  author: string;
+  body: string;
+  created_at: string;
+}
+
+export interface IssueLinkItem {
+  id?: string;
+  type: string;
+  direction: 'inward' | 'outward';
+  targetKey: string;
+  targetTitle?: string;
 }
 
 export interface Task extends BaseWorkItem {
@@ -69,6 +113,8 @@ export interface WorkspaceStats {
   tasks: { total: number; done: number; inProgress: number; blocked: number; standalone: number };
   iterations: string[];
   teams: string[];
+  assignees?: string[];
+  labels?: string[];
 }
 
 export interface SourceMetadata {
@@ -90,6 +136,9 @@ export interface FilterState {
   status: string;
   priority: string;
   iteration: string;
+  assignee: string;
+  team: string;
+  label: string;
 }
 
 export interface ExpandedTileState {

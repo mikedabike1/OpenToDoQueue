@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToastStack } from '../components/ToastStack';
 import { Toolbar } from '../components/Toolbar';
 import { TopBar } from '../components/TopBar';
+import { useAgentSessions } from '../hooks/useAgentSessions';
 import { useFieldOptions } from '../hooks/useFieldOptions';
 import { useToasts } from '../hooks/useToasts';
 import { useWorkspace } from '../hooks/useWorkspace';
@@ -11,13 +12,25 @@ import { HierarchyContainer } from './HierarchyContainer';
 import { TaskBoardContainer } from './TaskBoardContainer';
 
 export function AppContainer() {
-  const [view, setView] = useState<ViewMode>('hierarchy');
+  const [view, setView] = useState<ViewMode>(() => {
+    const param = new URLSearchParams(window.location.search).get('view');
+    return param === 'board' ? 'board' : 'hierarchy';
+  });
   const [drawer, setDrawer] = useState<DrawerState | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (view === 'board') params.set('view', 'board');
+    else params.delete('view');
+    const qs = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+  }, [view]);
 
   const { toasts, showToast } = useToasts();
   const { options: fieldOptions, loadOption } = useFieldOptions();
   const workspace = useWorkspace({ showToast });
+  const agentSessions = useAgentSessions();
 
   const openCreateDrawer = useCallback(
     (kind: WorkItemKind, defaults: Record<string, string | number | null> = {}) => {
@@ -37,6 +50,9 @@ export function AppContainer() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const inXterm = Boolean(document.activeElement?.closest('.xterm'));
+      if (inXterm) return;
+
       if (event.key === 'Escape') {
         if (drawer) {
           setDrawer(null);
@@ -64,6 +80,8 @@ export function AppContainer() {
       <TopBar
         source={workspace.source}
         view={view}
+        refreshing={workspace.refreshing}
+        onRefresh={() => void workspace.refreshTree(undefined, { forceRefresh: true })}
         onChangeView={setView}
         onCreate={(kind) => openCreateDrawer(kind)}
       />
@@ -77,7 +95,10 @@ export function AppContainer() {
         onClearFilters={workspace.clearFilters}
       />
 
-      <main className="main-content" id="main-content">
+      <main
+        className={`main-content${view === 'board' ? ' main-content-board' : ''}`}
+        id="main-content"
+      >
         {workspace.loadError ? (
           <div className="empty-state">
             <h2>Failed to load workspace</h2>
@@ -117,16 +138,14 @@ export function AppContainer() {
           <TaskBoardContainer
             features={workspace.tree.features}
             standaloneTasks={workspace.tree.standaloneTasks}
-            expandedTile={workspace.expandedTile}
+            sessionsByTaskId={agentSessions.sessionsByTaskId}
             fieldOptions={fieldOptions}
             onOptionQuery={(field, q) => void loadOption(field, q)}
-            onToggleExpand={workspace.toggleTileExpanded}
-            onExpandToFull={workspace.expandTileToFull}
-            onSummaryDraftChange={workspace.updateSummaryDraft}
-            onCollapseTile={workspace.collapseTile}
             onSaveItem={workspace.updateItem}
             onStatusChange={workspace.changeItemStatus}
             onDeleteItem={workspace.removeItem}
+            onStartSession={agentSessions.startSession}
+            onStopSession={agentSessions.stopSession}
           />
         )}
       </main>

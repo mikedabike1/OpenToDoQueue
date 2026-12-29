@@ -9,38 +9,215 @@ import {
   unsupportedOptionsFieldError,
 } from './options.js';
 
-function adfToText(node) {
+function adfToText(node, listDepth = 0) {
   if (!node) return '';
   if (typeof node === 'string') return node;
-  if (node.type === 'text') return node.text ?? '';
-  if (Array.isArray(node.content)) {
-    const joined = node.content.map(adfToText).join(node.type === 'doc' ? '\n' : '');
-    return joined.trim();
+
+  if (node.type === 'text') {
+    const raw = node.text ?? '';
+    const linkMark = Array.isArray(node.marks)
+      ? node.marks.find((m) => m?.type === 'link' && m?.attrs?.href)
+      : null;
+    if (linkMark && linkMark.attrs.href !== raw) {
+      return `${raw} (${linkMark.attrs.href})`;
+    }
+    return raw;
   }
-  return '';
+
+  if (node.type === 'hardBreak') return '\n';
+  if (node.type === 'mention') return node.attrs?.text ?? `@${node.attrs?.id ?? 'user'}`;
+  if (node.type === 'inlineCard') return node.attrs?.url ?? '';
+
+  const children = Array.isArray(node.content) ? node.content : [];
+
+  if (node.type === 'heading') {
+    const level = Math.min(Math.max(Number(node.attrs?.level) || 1, 1), 6);
+    return `${'#'.repeat(level)} ${children.map((c) => adfToText(c, listDepth)).join('')}`;
+  }
+
+  if (node.type === 'codeBlock') {
+    const lang = node.attrs?.language ?? '';
+    const code = children.map((c) => adfToText(c, listDepth)).join('');
+    return `\`\`\`${lang}\n${code}\n\`\`\``;
+  }
+
+  if (node.type === 'blockquote') {
+    const inner = children
+      .map((c) => adfToText(c, listDepth))
+      .filter(Boolean)
+      .join('\n');
+    return inner
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n');
+  }
+
+  if (node.type === 'bulletList') {
+    const indent = '  '.repeat(listDepth);
+    return children
+      .map((item) => {
+        const inner = Array.isArray(item.content)
+          ? item.content
+              .map((c) => adfToText(c, listDepth + 1))
+              .filter(Boolean)
+              .join('\n')
+          : '';
+        return `${indent}- ${inner}`;
+      })
+      .join('\n');
+  }
+
+  if (node.type === 'orderedList') {
+    const indent = '  '.repeat(listDepth);
+    return children
+      .map((item, idx) => {
+        const inner = Array.isArray(item.content)
+          ? item.content
+              .map((c) => adfToText(c, listDepth + 1))
+              .filter(Boolean)
+              .join('\n')
+          : '';
+        return `${indent}${idx + 1}. ${inner}`;
+      })
+      .join('\n');
+  }
+
+  if (node.type === 'doc') {
+    return children
+      .map((c) => adfToText(c, listDepth))
+      .join('\n\n')
+      .trim();
+  }
+
+  return children.map((c) => adfToText(c, listDepth)).join('');
+}
+
+function paragraphNode(text) {
+  return {
+    type: 'paragraph',
+    content: text ? [{ type: 'text', text }] : [],
+  };
 }
 
 function textToAdf(text) {
   const value = String(text ?? '');
   const lines = value.split('\n');
+  const content = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    const fenceMatch = line.match(/^```([\w-]*)\s*$/);
+    if (fenceMatch) {
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      content.push({
+        type: 'codeBlock',
+        attrs: fenceMatch[1] ? { language: fenceMatch[1] } : {},
+        content: [{ type: 'text', text: codeLines.join('\n') }],
+      });
+      continue;
+    }
+
+    // Heading
+    const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
+    if (headingMatch) {
+      content.push({
+        type: 'heading',
+        attrs: { level: headingMatch[1].length },
+        content: [{ type: 'text', text: headingMatch[2] }],
+      });
+      i += 1;
+      continue;
+    }
+
+    // Bullet list
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        items.push({
+          type: 'listItem',
+          content: [paragraphNode(lines[i].replace(/^\s*[-*]\s+/, ''))],
+        });
+        i += 1;
+      }
+      content.push({ type: 'bulletList', content: items });
+      continue;
+    }
+
+    // Ordered list
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push({
+          type: 'listItem',
+          content: [paragraphNode(lines[i].replace(/^\s*\d+\.\s+/, ''))],
+        });
+        i += 1;
+      }
+      content.push({ type: 'orderedList', content: items });
+      continue;
+    }
+
+    // Blank line separator between blocks
+    if (line === '') {
+      i += 1;
+      continue;
+    }
+
+    content.push(paragraphNode(line));
+    i += 1;
+  }
+
   return {
     type: 'doc',
     version: 1,
-    content: lines.map((line) => ({
-      type: 'paragraph',
-      content: line ? [{ type: 'text', text: line }] : [],
-    })),
+    content: content.length > 0 ? content : [paragraphNode('')],
   };
+}
+
+function normalizeTaskStatusFromJira(name, cat) {
+  if (name.includes('block')) return 'blocked';
+  if (name.includes('review') || name.includes('qa')) return 'ready_for_review';
+  if (name.includes('plan')) return 'in_planning';
+  if (
+    name.includes('done') ||
+    name.includes('closed') ||
+    name.includes('resolved') ||
+    cat === 'done'
+  ) {
+    return 'done';
+  }
+  if (
+    name.includes('progress') ||
+    name.includes('implement') ||
+    name.includes('doing') ||
+    cat === 'indeterminate'
+  ) {
+    return 'implementation';
+  }
+  return 'todo';
 }
 
 function normalizeStatusFromJira(statusObj, kind) {
   const name = (statusObj?.name ?? '').toLowerCase();
   const cat = (statusObj?.statusCategory?.key ?? '').toLowerCase();
+  if (kind === 'task') return normalizeTaskStatusFromJira(name, cat);
 
-  if (name.includes('block')) return kind === 'task' ? 'blocked' : 'in_progress';
-  if (name.includes('review') || name.includes('qa'))
-    return kind === 'task' ? 'in_progress' : 'review';
-  if (name.includes('progress') || name.includes('doing') || cat === 'indeterminate') {
+  if (name.includes('review') || name.includes('qa')) return 'review';
+  if (
+    name.includes('block') ||
+    name.includes('progress') ||
+    name.includes('doing') ||
+    cat === 'indeterminate'
+  ) {
     return 'in_progress';
   }
   if (
@@ -51,7 +228,6 @@ function normalizeStatusFromJira(statusObj, kind) {
   ) {
     return 'done';
   }
-  if (kind === 'task') return 'todo';
   if (name.includes('plan') || name.includes('ready') || name.includes('selected'))
     return 'planned';
   return 'backlog';
@@ -110,39 +286,49 @@ function extractAssignee(rawAssignee) {
   );
 }
 
+const TRANSITION_KEYWORDS = {
+  done: ['done', 'complete', 'close', 'resolve'],
+  in_progress: ['progress', 'start', 'doing'],
+  implementation: ['implement', 'progress', 'start', 'doing'],
+  in_planning: ['plan', 'design', 'ready'],
+  ready_for_review: ['review', 'qa'],
+  review: ['review', 'qa'],
+  blocked: ['block'],
+  planned: ['plan', 'ready', 'selected'],
+  todo: ['to do', 'todo', 'open'],
+  backlog: ['backlog', 'open'],
+};
+
 function matchesTransition(targetStatus, transition) {
   const name = `${transition?.name ?? ''} ${transition?.to?.name ?? ''}`.toLowerCase();
-  switch (targetStatus) {
-    case 'done':
-      return (
-        name.includes('done') ||
-        name.includes('complete') ||
-        name.includes('close') ||
-        name.includes('resolve')
-      );
-    case 'in_progress':
-      return name.includes('progress') || name.includes('start') || name.includes('doing');
-    case 'review':
-      return name.includes('review') || name.includes('qa');
-    case 'blocked':
-      return name.includes('block');
-    case 'planned':
-      return name.includes('plan') || name.includes('ready') || name.includes('selected');
-    case 'todo':
-      return name.includes('to do') || name.includes('todo') || name.includes('open');
-    case 'backlog':
-    default:
-      return name.includes('backlog') || name.includes('open');
-  }
+  const keywords = TRANSITION_KEYWORDS[targetStatus] ?? TRANSITION_KEYWORDS.backlog;
+  return keywords.some((kw) => name.includes(kw));
 }
 
 export class JiraAdapter extends SourceOfTruthAdapter {
-  constructor({ config = JIRA_CONFIG, fetchImpl = globalThis.fetch } = {}) {
+  constructor({
+    config = JIRA_CONFIG,
+    fetchImpl = globalThis.fetch,
+    cacheTtlMs = undefined,
+    maxRetries = 3,
+    sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = {}) {
     const baseUrl = (config.baseUrl ?? '').replace(/\/+$/, '');
     const configured = Boolean(baseUrl && config.email && config.apiToken && config.projectKey);
     super({ type: 'jira', label: 'Jira', configured });
     this.config = { ...JIRA_CONFIG, ...config, baseUrl };
     this.fetchImpl = fetchImpl;
+    this.cacheTtlMs =
+      cacheTtlMs ?? (Number.isFinite(this.config.cacheTtlMs) ? this.config.cacheTtlMs : 15000);
+    this.maxRetries = maxRetries;
+    this.sleepImpl = sleepImpl;
+    this._issuesCache = null;
+    this._sprintsCache = null;
+  }
+
+  invalidateCache() {
+    this._issuesCache = null;
+    this._sprintsCache = null;
   }
 
   /** @returns {Record<string, any>} */
@@ -168,6 +354,17 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return `Basic ${token}`;
   }
 
+  computeRetryDelayMs(res, attempt) {
+    const retryAfter = res.headers?.get?.('retry-after');
+    if (retryAfter) {
+      const secs = Number(retryAfter);
+      if (Number.isFinite(secs) && secs >= 0) {
+        return Math.min(secs * 1000, 30000);
+      }
+    }
+    return Math.min(250 * 2 ** attempt, 8000);
+  }
+
   /**
    * @param {string} path
    * @param {{ method?: string, body?: any }} [options]
@@ -176,37 +373,52 @@ export class JiraAdapter extends SourceOfTruthAdapter {
   async request(path, { method = 'GET', body = undefined } = {}) {
     this.assertConfigured();
     const url = `${this.config.baseUrl}${path}`;
-    const res = await this.fetchImpl(url, {
-      method,
-      headers: {
-        Authorization: this.authHeader(),
-        Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
 
-    if (res.status === 204) return null;
-    const text = await res.text();
-    /** @type {any} */
-    let json = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
-    }
+    let attempt = 0;
+    while (true) {
+      const res = await this.fetchImpl(url, {
+        method,
+        headers: {
+          Authorization: this.authHeader(),
+          Accept: 'application/json',
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
 
-    if (!res.ok) {
-      const msg =
-        json?.errorMessages?.join('; ') ||
-        (json?.errors ? Object.values(json.errors).join('; ') : '') ||
-        `Jira API error (${res.status})`;
-      throw new ValidationError(
-        msg,
-        res.status === 404 ? 404 : res.status >= 400 && res.status < 500 ? res.status : 502
-      );
+      if (res.status === 429 && attempt < this.maxRetries) {
+        const delayMs = this.computeRetryDelayMs(res, attempt);
+        attempt += 1;
+        await this.sleepImpl(delayMs);
+        continue;
+      }
+
+      if (method !== 'GET' && !path.includes('/search/jql') && res.ok) {
+        this.invalidateCache();
+      }
+
+      if (res.status === 204) return null;
+      const text = await res.text();
+      /** @type {any} */
+      let json = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+
+      if (!res.ok) {
+        const msg =
+          json?.errorMessages?.join('; ') ||
+          (json?.errors ? Object.values(json.errors).join('; ') : '') ||
+          `Jira API error (${res.status})`;
+        throw new ValidationError(
+          msg,
+          res.status === 404 ? 404 : res.status >= 400 && res.status < 500 ? res.status : 502
+        );
+      }
+      return json;
     }
-    return json;
   }
 
   classifyKind(issue) {
@@ -220,11 +432,13 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return 'task';
   }
 
-  mapIssue(issue, kind) {
+  /** @returns {Record<string, any>} */
+  mapIssue(issue, kind, sortIndex = 0) {
     const f = issue.fields ?? {};
     const common = {
       id: issue.key,
       key: issue.key,
+      issue_type: f.issuetype?.name ?? '',
       title: f.summary ?? '',
       description: adfToText(f.description),
       status: normalizeStatusFromJira(f.status, kind),
@@ -232,7 +446,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       assignee: extractAssignee(f.assignee),
       team: extractTeam(f[this.config.teamField]),
       iteration: extractIteration(f[this.config.sprintField]),
-      sort_order: 0,
+      sort_order: sortIndex,
       created_at: f.created ?? new Date().toISOString(),
       updated_at: f.updated ?? new Date().toISOString(),
       external_url: `${this.config.baseUrl}/browse/${issue.key}`,
@@ -242,10 +456,13 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       return { ...common, target_date: f.duedate ?? null };
     }
     if (kind === 'pbi') {
+      const rawAc = this.config.acceptanceCriteriaField
+        ? f[this.config.acceptanceCriteriaField]
+        : '';
       return {
         ...common,
         feature_id: f.parent?.key ?? '',
-        acceptance_criteria: '',
+        acceptance_criteria: adfToText(rawAc),
         story_points:
           f[this.config.storyPointsField] !== undefined && f[this.config.storyPointsField] !== null
             ? Number(f[this.config.storyPointsField])
@@ -290,7 +507,16 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     );
   }
 
-  async fetchBoardSprints() {
+  async fetchBoardSprints({ forceRefresh = false } = {}) {
+    if (
+      !forceRefresh &&
+      this.cacheTtlMs > 0 &&
+      this._sprintsCache &&
+      Date.now() < this._sprintsCache.expiresAt
+    ) {
+      return this._sprintsCache.data;
+    }
+
     let boardId = this.config.boardId;
     if (!boardId) {
       const boards = await this.request(
@@ -299,8 +525,25 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       boardId = boards?.values?.[0]?.id;
     }
     if (!boardId) return [];
-    const sprints = await this.request(`/rest/agile/1.0/board/${boardId}/sprint?maxResults=50`);
-    return sprints?.values ?? [];
+
+    const pageSize = 50;
+    let startAt = 0;
+    const allSprints = [];
+    while (true) {
+      const page = await this.request(
+        `/rest/agile/1.0/board/${boardId}/sprint?startAt=${startAt}&maxResults=${pageSize}`
+      );
+      const values = page?.values ?? [];
+      allSprints.push(...values);
+      if (page?.isLast === true || values.length < pageSize) break;
+      startAt += values.length;
+      if (allSprints.length >= 1000) break;
+    }
+
+    if (this.cacheTtlMs > 0) {
+      this._sprintsCache = { data: allSprints, expiresAt: Date.now() + this.cacheTtlMs };
+    }
+    return allSprints;
   }
 
   async resolveSprintId(iterationName) {
@@ -391,7 +634,10 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     return handler();
   }
 
-  resolveIssueTypeName(kind) {
+  resolveIssueTypeName(kind, data = {}) {
+    if (kind === 'task' && !data.pbi_id) {
+      return this.config.standaloneTaskIssueType ?? 'Task';
+    }
     const typeMap = {
       feature: this.config.featureIssueType,
       pbi: this.config.pbiIssueType,
@@ -426,6 +672,11 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       if (data.story_points !== undefined && this.config.storyPointsField) {
         fields[this.config.storyPointsField] = data.story_points;
       }
+      if (data.acceptance_criteria !== undefined && this.config.acceptanceCriteriaField) {
+        fields[this.config.acceptanceCriteriaField] = data.acceptance_criteria
+          ? textToAdf(data.acceptance_criteria)
+          : null;
+      }
       return;
     }
     if (kind === 'task') {
@@ -444,21 +695,39 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     const fields = {};
     if (isCreate) {
       fields.project = { key: this.config.projectKey };
-      fields.issuetype = { name: this.resolveIssueTypeName(kind) };
+      fields.issuetype = { name: this.resolveIssueTypeName(kind, data) };
     }
     if (data.title !== undefined) fields.summary = data.title;
     if (data.description !== undefined) fields.description = textToAdf(data.description);
     if (data.priority !== undefined) fields.priority = { name: priorityToJiraName(data.priority) };
+    if (data.labels !== undefined) fields.labels = Array.isArray(data.labels) ? data.labels : [];
 
     await this.applyJiraRelations(fields, data);
     this.applyKindSpecificFields(fields, data, kind);
     return fields;
   }
 
-  async applyStatusTransition(issueKey, targetStatus) {
+  async applyStatusTransition(issueKey, targetStatus, transitionId = null) {
+    if (transitionId) {
+      await this.request(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
+        method: 'POST',
+        body: { transition: { id: String(transitionId) } },
+      });
+      return;
+    }
     const res = await this.request(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`);
     const transitions = res?.transitions ?? [];
-    const match = transitions.find((t) => matchesTransition(targetStatus, t));
+    const targetLower = String(targetStatus ?? '')
+      .trim()
+      .toLowerCase();
+    const match =
+      transitions.find(
+        (t) =>
+          String(t.id) === String(targetStatus) ||
+          (t.name ?? '').toLowerCase() === targetLower ||
+          (t.to?.name ?? '').toLowerCase() === targetLower
+      ) ?? transitions.find((t) => matchesTransition(targetStatus, t));
+
     if (!match) {
       const validOptions = transitions.map((t) => t.to?.name ?? t.name).filter(Boolean);
       throw new ValidationError(
@@ -475,7 +744,39 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     });
   }
 
-  async fetchProjectIssues() {
+  async rankIssue(issueKey, { rankBefore = null, rankAfter = null } = {}) {
+    if (!rankBefore && !rankAfter) return;
+    const body = { issues: [String(issueKey)] };
+    if (rankBefore) body.rankBeforeIssue = String(rankBefore);
+    else if (rankAfter) body.rankAfterIssue = String(rankAfter);
+    await this.request('/rest/agile/1.0/issue/rank', {
+      method: 'PUT',
+      body,
+    });
+  }
+
+  async applyPostUpdateActions(issueKey, data) {
+    if (data.transition_id || data.status) {
+      await this.applyStatusTransition(issueKey, data.status, data.transition_id ?? null);
+    }
+    if (data.rank_before || data.rank_after) {
+      await this.rankIssue(issueKey, {
+        rankBefore: data.rank_before ?? null,
+        rankAfter: data.rank_after ?? null,
+      });
+    }
+  }
+
+  async fetchProjectIssues({ forceRefresh = false } = {}) {
+    if (
+      !forceRefresh &&
+      this.cacheTtlMs > 0 &&
+      this._issuesCache &&
+      Date.now() < this._issuesCache.expiresAt
+    ) {
+      return this._issuesCache.data;
+    }
+
     const jql = `project = "${this.config.projectKey}" ORDER BY created ASC`;
     const fields = [
       'summary',
@@ -489,22 +790,46 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       'created',
       'updated',
       'timeoriginalestimate',
+      'labels',
+      'components',
+      'issuelinks',
       this.config.teamField,
       this.config.sprintField,
       this.config.storyPointsField,
-    ]
-      .filter(Boolean)
-      .join(',');
+      this.config.acceptanceCriteriaField,
+    ].filter(Boolean);
 
-    const data = await this.request(
-      `/rest/api/3/search?jql=${encodeURIComponent(jql)}&maxResults=100&fields=${encodeURIComponent(fields)}`
-    );
-    return data?.issues ?? [];
+    const allIssues = [];
+    let nextPageToken = undefined;
+    const maxResults = 100;
+
+    while (true) {
+      const payload = { jql, fields, maxResults };
+      if (nextPageToken) payload.nextPageToken = nextPageToken;
+
+      const data = await this.request('/rest/api/3/search/jql', {
+        method: 'POST',
+        body: payload,
+      });
+      const issues = data?.issues ?? [];
+      allIssues.push(...issues);
+
+      if (!data?.nextPageToken || data?.isLast === true || issues.length === 0) {
+        break;
+      }
+      nextPageToken = data.nextPageToken;
+      if (allIssues.length >= 2000) break;
+    }
+
+    if (this.cacheTtlMs > 0) {
+      this._issuesCache = { data: allIssues, expiresAt: Date.now() + this.cacheTtlMs };
+    }
+    return allIssues;
   }
 
   /** @param {Record<string, any>} [filters] */
   async getTree(filters = {}) {
-    const issues = await this.fetchProjectIssues();
+    const issues = await this.fetchProjectIssues({ forceRefresh: Boolean(filters.refresh) });
     /** @type {any[]} */
     const features = [];
     /** @type {any[]} */
@@ -512,9 +837,10 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     /** @type {any[]} */
     const tasks = [];
 
-    for (const issue of issues) {
+    for (let i = 0; i < issues.length; i += 1) {
+      const issue = issues[i];
       const kind = this.classifyKind(issue);
-      const mapped = this.mapIssue(issue, kind);
+      const mapped = this.mapIssue(issue, kind, i);
       if (kind === 'feature') features.push(mapped);
       else if (kind === 'pbi') pbis.push(mapped);
       else tasks.push(mapped);
@@ -553,9 +879,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
         body: { fields },
       });
     }
-    if (data.status) {
-      await this.applyStatusTransition(id, data.status);
-    }
+    await this.applyPostUpdateActions(id, data);
     const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
     return this.mapIssue(issue, 'feature');
   }
@@ -600,9 +924,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
         body: { fields },
       });
     }
-    if (data.status) {
-      await this.applyStatusTransition(id, data.status);
-    }
+    await this.applyPostUpdateActions(id, data);
     const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
     return this.mapIssue(issue, 'pbi');
   }
@@ -650,9 +972,7 @@ export class JiraAdapter extends SourceOfTruthAdapter {
         body: { fields },
       });
     }
-    if (data.status) {
-      await this.applyStatusTransition(id, data.status);
-    }
+    await this.applyPostUpdateActions(id, data);
     const issue = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`);
     return this.mapIssue(issue, 'task');
   }
@@ -660,5 +980,91 @@ export class JiraAdapter extends SourceOfTruthAdapter {
   async deleteTask(id) {
     await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}`, { method: 'DELETE' });
     return { deleted: true, id };
+  }
+
+  async listComments(_kind, id) {
+    const res = await this.request(
+      `/rest/api/3/issue/${encodeURIComponent(id)}/comment?orderBy=created`
+    );
+    const comments = res?.comments ?? [];
+    return comments.map((c) => ({
+      id: String(c.id),
+      item_id: String(id),
+      author: extractAssignee(c.author) || 'Unknown',
+      body: adfToText(c.body),
+      created_at: c.created ?? new Date().toISOString(),
+    }));
+  }
+
+  async addComment(_kind, id, body) {
+    const text = String(body ?? '').trim();
+    if (!text) {
+      throw new ValidationError('Comment body cannot be empty.');
+    }
+    const created = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}/comment`, {
+      method: 'POST',
+      body: { body: textToAdf(text) },
+    });
+    return {
+      id: String(created.id),
+      item_id: String(id),
+      author: extractAssignee(created.author) || 'You',
+      body: adfToText(created.body ?? text),
+      created_at: created.created ?? new Date().toISOString(),
+    };
+  }
+
+  async listIssueLinks(_kind, id) {
+    const issue = await this.request(
+      `/rest/api/3/issue/${encodeURIComponent(id)}?fields=issuelinks`
+    );
+    const links = issue?.fields?.issuelinks ?? [];
+    return links
+      .map((l) => {
+        if (l.outwardIssue) {
+          return {
+            id: String(l.id),
+            type: l.type?.outward ?? l.type?.name ?? 'Relates',
+            direction: 'outward',
+            targetKey: l.outwardIssue.key,
+            targetTitle: l.outwardIssue.fields?.summary ?? '',
+          };
+        }
+        if (l.inwardIssue) {
+          return {
+            id: String(l.id),
+            type: l.type?.inward ?? l.type?.name ?? 'Relates',
+            direction: 'inward',
+            targetKey: l.inwardIssue.key,
+            targetTitle: l.inwardIssue.fields?.summary ?? '',
+          };
+        }
+        return null;
+      })
+      .filter(Boolean);
+  }
+
+  async addIssueLink(_kind, id, data = {}) {
+    const targetKey = String(data.targetKey ?? '').trim();
+    const linkType = String(data.type ?? 'Relates').trim() || 'Relates';
+    if (!targetKey) {
+      throw new ValidationError('targetKey is required.');
+    }
+    await this.request('/rest/api/3/issueLink', {
+      method: 'POST',
+      body: {
+        type: { name: linkType },
+        outwardIssue: { key: String(id) },
+        inwardIssue: { key: targetKey },
+      },
+    });
+    return { type: linkType, direction: 'outward', targetKey };
+  }
+
+  async removeIssueLink(_kind, _id, linkId) {
+    await this.request(`/rest/api/3/issueLink/${encodeURIComponent(linkId)}`, {
+      method: 'DELETE',
+    });
+    return { deleted: true, id: String(linkId) };
   }
 }

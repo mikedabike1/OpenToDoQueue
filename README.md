@@ -51,12 +51,15 @@ Open **http://127.0.0.1:3000** in your browser.
 
 ### Common
 
-| Variable          | Default                   | Description                                     |
-| ----------------- | ------------------------- | ----------------------------------------------- |
-| `PORT`            | `3000`                    | Port for the HTTP server                        |
-| `HOST`            | `127.0.0.1`               | Host interface to bind                          |
-| `SOURCE_OF_TRUTH` | `local`                   | Active adapter: `local`, `jira`, or `gitlab`    |
-| `DB_PATH`         | `data/project-harness.db` | SQLite file path (when `SOURCE_OF_TRUTH=local`) |
+| Variable          | Default                   | Description                                                                             |
+| ----------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `PORT`            | `3000`                    | Port for the HTTP server                                                                |
+| `HOST`            | `127.0.0.1`               | Host interface to bind                                                                  |
+| `SOURCE_OF_TRUTH` | `local`                   | Active adapter: `local`, `jira`, or `gitlab`                                            |
+| `DB_PATH`         | `data/project-harness.db` | SQLite file path (when `SOURCE_OF_TRUTH=local`)                                         |
+| `AGENT_BIN`       | `claude`                  | Local coding agent CLI binary invoked for Task Board sessions (also reads `CLAUDE_BIN`) |
+| `AGENT_WORKDIR`   | repo root                 | Working directory for spawned agent PTY sessions (also reads `CLAUDE_WORKDIR`)          |
+| `AGENT_ARGS`      | `""`                      | Optional extra CLI flags appended when launching the agent (also reads `CLAUDE_ARGS`)   |
 
 ### Jira Adapter (`SOURCE_OF_TRUTH=jira`)
 
@@ -99,5 +102,6 @@ Open **http://127.0.0.1:3000** in your browser.
 - **Features**: `GET/POST /api/features`, `GET/PATCH/DELETE /api/features/:id`
 - **PBIs**: `GET/POST /api/pbis?feature_id=`, `GET/PATCH/DELETE /api/pbis/:id`
 - **Tasks**: `GET/POST /api/tasks?pbi_id=`, `GET/PATCH/DELETE /api/tasks/:id`
+- **Agent Sessions**: `GET /api/agent/sessions`, `GET /api/agent/events` (SSE), `GET /api/agent/sessions/:taskId`, `GET /api/agent/sessions/:taskId/stream` (SSE), `POST /api/agent/sessions/:taskId/{start,input,resize,stop}`
 
 Validation and unmatched remote reference errors (e.g. unknown Jira assignee, sprint, or transition; unknown GitLab assignee or milestone) fail loudly with HTTP `422` and include `{ error, details: { field, value, validOptions } }` so clients can surface valid choices directly.
