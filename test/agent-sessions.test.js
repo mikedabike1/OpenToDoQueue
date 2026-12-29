@@ -10,13 +10,13 @@ import {
   detectImmediateSignal,
   isMissingResumedSession,
   stripAnsi,
-} from '../src/claude/detector.js';
+} from '../src/agent/detector.js';
 import {
-  buildClaudeCliArgs,
+  buildAgentCliArgs,
   buildStagePrompt,
-  isClaudeStage,
+  isAgentStage,
   sanitizeSessionName,
-} from '../src/claude/prompts.js';
+} from '../src/agent/prompts.js';
 import { migrate } from '../src/db.js';
 import { createAppServer } from '../src/server.js';
 
@@ -43,25 +43,25 @@ function waitFor(predicate, timeoutMs = 4000, intervalMs = 25) {
   });
 }
 
-describe('Claude Code Task Board Sessions & PTY Integration', () => {
+describe('Agent Task Board Sessions & PTY Integration', () => {
   let tmpDir;
-  let mockClaudePath;
+  let mockAgentPath;
   let argsLogPath;
   let server;
   let baseUrl;
 
   before(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-claude-test-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-agent-test-'));
     argsLogPath = path.join(tmpDir, 'invocations.jsonl');
-    mockClaudePath = path.join(tmpDir, 'mock-claude.py');
+    mockAgentPath = path.join(tmpDir, 'mock-agent.py');
 
-    // Mock interactive Claude CLI running inside real POSIX PTY via pty-bridge.py
+    // Mock interactive agent CLI running inside real POSIX PTY via pty-bridge.py
     fs.writeFileSync(
-      mockClaudePath,
+      mockAgentPath,
       `#!/usr/bin/env python3
 import json, os, sys, time
 
-log_path = os.environ.get("MOCK_CLAUDE_LOG", "")
+log_path = os.environ.get("MOCK_AGENT_LOG", "")
 if log_path:
     with open(log_path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"argv": sys.argv[1:], "isatty": os.isatty(0)}) + "\\n")
@@ -105,11 +105,11 @@ sys.exit(0)
       { mode: 0o755 }
     );
 
-    process.env.MOCK_CLAUDE_LOG = argsLogPath;
+    process.env.MOCK_AGENT_LOG = argsLogPath;
     const app = createAppServer({
       dbPath: ':memory:',
-      claude: {
-        bin: mockClaudePath,
+      agent: {
+        bin: mockAgentPath,
         workdir: tmpDir,
         idleMs: 180,
       },
@@ -120,7 +120,7 @@ sys.exit(0)
   });
 
   after(async () => {
-    delete process.env.MOCK_CLAUDE_LOG;
+    delete process.env.MOCK_AGENT_LOG;
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
@@ -201,10 +201,10 @@ sys.exit(0)
 
   it('unit-tests detector and prompt helpers for ANSI stripping, permission, question, completion, and errors', () => {
     assert.equal(stripAnsi('\x1b[32mHello\x1b[0m\r\n'), 'Hello\n');
-    assert.equal(isClaudeStage('in_planning'), true);
-    assert.equal(isClaudeStage('implementation'), true);
-    assert.equal(isClaudeStage('ready_for_review'), true);
-    assert.equal(isClaudeStage('todo'), false);
+    assert.equal(isAgentStage('in_planning'), true);
+    assert.equal(isAgentStage('implementation'), true);
+    assert.equal(isAgentStage('ready_for_review'), true);
+    assert.equal(isAgentStage('todo'), false);
     assert.equal(sanitizeSessionName('TSK-12', 'ab'), 'ph-TSK-12-ab');
 
     const errSig = detectImmediateSignal('\x1b[31mAPI Error: rate limit\x1b[0m');
@@ -244,7 +244,7 @@ sys.exit(0)
     assert.match(prompt, /PBI-2/);
     assert.match(prompt, /In Planning/);
 
-    const freshArgs = buildClaudeCliArgs({
+    const freshArgs = buildAgentCliArgs({
       stage: 'in_planning',
       sessionName: 'ph-TSK-5',
       resume: false,
@@ -252,7 +252,7 @@ sys.exit(0)
     });
     assert.deepEqual(freshArgs, ['--name', 'ph-TSK-5', '--permission-mode', 'plan', 'go']);
 
-    const resumedArgs = buildClaudeCliArgs({
+    const resumedArgs = buildAgentCliArgs({
       stage: 'implementation',
       sessionName: 'ph-TSK-5',
       resume: true,
@@ -271,7 +271,7 @@ sys.exit(0)
     const fRes = await req('POST', '/api/features', { title: 'Agentic Board' });
     const pRes = await req('POST', '/api/pbis', {
       feature_id: fRes.json.feature.id,
-      title: 'Claude workflow stages',
+      title: 'Agent workflow stages',
       acceptance_criteria: '- Starts session automatically',
     });
 
@@ -289,7 +289,7 @@ sys.exit(0)
     assert.equal(planPatch.json.task.status, 'in_planning');
 
     const completedPlan = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return snap.json.session?.state === 'completed' ? snap.json : null;
     });
     assert.equal(completedPlan.session.stage, 'in_planning');
@@ -299,7 +299,7 @@ sys.exit(0)
     // Advance to implementation -> resumes same sessionName
     await req('PATCH', `/api/tasks/${taskId}`, { status: 'implementation' });
     const completedImpl = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return snap.json.session?.stage === 'implementation' &&
         snap.json.session?.state === 'completed'
         ? snap.json
@@ -310,7 +310,7 @@ sys.exit(0)
     // Advance to ready_for_review -> resumes same sessionName
     await req('PATCH', `/api/tasks/${taskId}`, { status: 'ready_for_review' });
     const completedReview = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return snap.json.session?.stage === 'ready_for_review' &&
         snap.json.session?.state === 'completed'
         ? snap.json
@@ -341,13 +341,13 @@ sys.exit(0)
 
     // Wait for yellow needs_input state
     const waiting = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return snap.json.session?.state === 'needs_input' ? snap.json : null;
     });
     assert.match(waiting.buffer, /Do you want to proceed/);
 
     // Resize active PTY
-    const resizeRes = await req('POST', `/api/claude/sessions/${taskId}/resize`, {
+    const resizeRes = await req('POST', `/api/agent/sessions/${taskId}/resize`, {
       cols: 100,
       rows: 32,
     });
@@ -355,12 +355,12 @@ sys.exit(0)
     assert.equal(resizeRes.json.ok, true);
 
     // Send approval input ('y\n') into PTY terminal
-    const inputRes = await req('POST', `/api/claude/sessions/${taskId}/input`, { data: 'y\n' });
+    const inputRes = await req('POST', `/api/agent/sessions/${taskId}/input`, { data: 'y\n' });
     assert.equal(inputRes.status, 200);
 
     // Should now complete and turn green!
     const finished = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return snap.json.session?.state === 'completed' ? snap.json : null;
     });
     assert.match(finished.buffer, /Applied edit and tests pass/);
@@ -374,7 +374,7 @@ sys.exit(0)
     const taskId = created.json.task.id;
 
     const idleDone = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return snap.json.session?.state === 'completed' && snap.json.session?.active
         ? snap.json
         : null;
@@ -382,21 +382,21 @@ sys.exit(0)
     assert.equal(idleDone.session.active, true);
 
     // Partial keystroke typing followed by Enter submission
-    await req('POST', `/api/claude/sessions/${taskId}/input`, { data: 'looks ' });
-    await req('POST', `/api/claude/sessions/${taskId}/input`, { data: 'good\n' });
+    await req('POST', `/api/agent/sessions/${taskId}/input`, { data: 'looks ' });
+    await req('POST', `/api/agent/sessions/${taskId}/input`, { data: 'good\n' });
     const afterFollowup = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return !snap.json.session?.active && snap.json.session?.state === 'completed'
         ? snap.json
         : null;
     });
     assert.match(afterFollowup.buffer, /Follow-up processed: looks good/);
 
-    // Restart interactive session and move out of Claude stages to Done -> stops active PTY cleanly
-    await req('POST', `/api/claude/sessions/${taskId}/start`, { forceFresh: true });
+    // Restart interactive session and move out of agent stages to Done -> stops active PTY cleanly
+    await req('POST', `/api/agent/sessions/${taskId}/start`, { forceFresh: true });
     await req('PATCH', `/api/tasks/${taskId}`, { status: 'done' });
     const stopped = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${taskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${taskId}`);
       return snap.json.session?.state === 'stopped' ? snap.json : null;
     });
     assert.equal(stopped.session.active, false);
@@ -405,7 +405,7 @@ sys.exit(0)
   it('highlights card in red (error) on session failure, supports SSE streams, fallback resume, validation, and task deletion', async () => {
     // Subscribe briefly to board SSE stream
     const ac = new AbortController();
-    const sseRes = await fetch(`${baseUrl}/api/claude/events`, { signal: ac.signal });
+    const sseRes = await fetch(`${baseUrl}/api/agent/events`, { signal: ac.signal });
     assert.equal(sseRes.status, 200);
     assert.match(sseRes.headers.get('content-type') ?? '', /text\/event-stream/);
     const reader = sseRes.body.getReader();
@@ -422,14 +422,14 @@ sys.exit(0)
     const errTaskId = errTask.json.task.id;
 
     const errored = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${errTaskId}`);
+      const snap = await req('GET', `/api/agent/sessions/${errTaskId}`);
       return snap.json.session?.state === 'error' ? snap.json : null;
     });
     assert.equal(errored.session.state, 'error');
 
     // Per-task SSE stream snapshot
     const taskAc = new AbortController();
-    const taskSse = await fetch(`${baseUrl}/api/claude/sessions/${errTaskId}/stream`, {
+    const taskSse = await fetch(`${baseUrl}/api/agent/sessions/${errTaskId}/stream`, {
       signal: taskAc.signal,
     });
     assert.equal(taskSse.status, 200);
@@ -446,7 +446,7 @@ sys.exit(0)
     });
     const fallbackId = resumeFallbackTask.json.task.id;
     await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${fallbackId}`);
+      const snap = await req('GET', `/api/agent/sessions/${fallbackId}`);
       return snap.json.session?.state === 'completed' ? snap.json : null;
     });
     await req('PATCH', `/api/tasks/${fallbackId}`, {
@@ -454,7 +454,7 @@ sys.exit(0)
       status: 'implementation',
     });
     const recovered = await waitFor(async () => {
-      const snap = await req('GET', `/api/claude/sessions/${fallbackId}`);
+      const snap = await req('GET', `/api/agent/sessions/${fallbackId}`);
       return snap.json.session?.stage === 'implementation' &&
         snap.json.session?.state === 'completed'
         ? snap.json
@@ -463,40 +463,40 @@ sys.exit(0)
     assert.equal(recovered.session.state, 'completed');
 
     // Validation checks on input/resize/start/stop/list
-    const listRes = await req('GET', '/api/claude/sessions');
+    const listRes = await req('GET', '/api/agent/sessions');
     assert.equal(listRes.status, 200);
     assert.ok(Array.isArray(listRes.json.sessions));
 
-    const badInput = await req('POST', `/api/claude/sessions/${errTaskId}/input`, { data: 123 });
+    const badInput = await req('POST', `/api/agent/sessions/${errTaskId}/input`, { data: 123 });
     assert.equal(badInput.status, 400);
 
-    const badResize = await req('POST', `/api/claude/sessions/${errTaskId}/resize`, {
+    const badResize = await req('POST', `/api/agent/sessions/${errTaskId}/resize`, {
       cols: 2,
       rows: 2,
     });
     assert.equal(badResize.status, 400);
 
-    const manualStart = await req('POST', `/api/claude/sessions/${fallbackId}/start`, {
+    const manualStart = await req('POST', `/api/agent/sessions/${fallbackId}/start`, {
       forceFresh: true,
     });
     assert.equal(manualStart.status, 200);
 
-    const manualStop = await req('POST', `/api/claude/sessions/${fallbackId}/stop`, {});
+    const manualStop = await req('POST', `/api/agent/sessions/${fallbackId}/stop`, {});
     assert.equal(manualStop.status, 200);
 
     // Delete task cleans up session
     const del = await req('DELETE', `/api/tasks/${errTaskId}`);
     assert.equal(del.status, 200);
-    const afterDel = await req('GET', `/api/claude/sessions/${errTaskId}`);
+    const afterDel = await req('GET', `/api/agent/sessions/${errTaskId}`);
     assert.equal(afterDel.json.session, null);
   });
 
-  it('returns 503 when claude sessions are disabled and maps new Jira task statuses', async () => {
-    const disabledApp = createAppServer({ dbPath: ':memory:', claude: false });
+  it('returns 503 when agent sessions are disabled and maps new Jira task statuses', async () => {
+    const disabledApp = createAppServer({ dbPath: ':memory:', agent: false });
     await new Promise((resolve) => disabledApp.server.listen(0, '127.0.0.1', resolve));
     const url = `http://127.0.0.1:${disabledApp.server.address().port}`;
     try {
-      const res = await fetch(`${url}/api/claude/sessions`);
+      const res = await fetch(`${url}/api/agent/sessions`);
       assert.equal(res.status, 503);
     } finally {
       await new Promise((resolve) => disabledApp.server.close(resolve));

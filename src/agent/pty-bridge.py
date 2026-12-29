@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lightweight POSIX PTY bridge for interactive Claude Code CLI sessions.
+Lightweight POSIX PTY bridge for interactive coding agent CLI sessions.
 - fd 0 (stdin): raw bytes written into the PTY master
 - fd 1 (stdout): raw bytes read from the PTY master
 - fd 3 (optional control pipe): newline-delimited JSON {"cols": 120, "rows": 36}
@@ -81,18 +81,18 @@ def main() -> int:
             os.execvp(cmd, args)
         except FileNotFoundError:
             msg = (
-                f"\x1b[1;31m[claude-error] Claude Code CLI binary '{cmd}' was not found on PATH.\x1b[0m\r\n"
-                f"\x1b[2mInstall Claude Code (`npm install -g @anthropic-ai/claude-code` or `claude install`) "
-                f"or set CLAUDE_BIN to its executable path.\x1b[0m\r\n"
+                f"\x1b[1;31m[agent-error] Agent CLI binary '{cmd}' was not found on PATH.\x1b[0m\r\n"
+                f"\x1b[2mInstall a coding agent CLI (e.g. Claude Code: `npm install -g @anthropic-ai/claude-code`) "
+                f"or set AGENT_BIN to its executable path.\x1b[0m\r\n"
             )
             os.write(2, msg.encode("utf-8"))
             os._exit(127)
         except PermissionError:
-            msg = f"\x1b[1;31m[claude-error] Permission denied executing '{cmd}'.\x1b[0m\r\n"
+            msg = f"\x1b[1;31m[agent-error] Permission denied executing '{cmd}'.\x1b[0m\r\n"
             os.write(2, msg.encode("utf-8"))
             os._exit(126)
         except Exception as exc:
-            msg = f"\x1b[1;31m[claude-error] Failed to start '{cmd}': {exc}\x1b[0m\r\n"
+            msg = f"\x1b[1;31m[agent-error] Failed to start '{cmd}': {exc}\x1b[0m\r\n"
             os.write(2, msg.encode("utf-8"))
             os._exit(1)
 

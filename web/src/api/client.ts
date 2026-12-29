@@ -1,7 +1,7 @@
 import type {
   ApiError,
-  ClaudeSessionSnapshot,
-  ClaudeSessionSummary,
+  AgentSessionSnapshot,
+  AgentSessionSummary,
   CommentItem,
   FieldOption,
   FilterState,
@@ -85,25 +85,25 @@ export async function deleteWorkItem(kind: WorkItemKind, id: number | string) {
   return apiRequest(endpointFor(kind, id), { method: 'DELETE' });
 }
 
-export async function fetchClaudeSessions(): Promise<ClaudeSessionSummary[]> {
-  const data = await apiRequest<{ sessions?: ClaudeSessionSummary[] }>('/api/claude/sessions');
+export async function fetchAgentSessions(): Promise<AgentSessionSummary[]> {
+  const data = await apiRequest<{ sessions?: AgentSessionSummary[] }>('/api/agent/sessions');
   return data.sessions ?? [];
 }
 
-export async function fetchClaudeSessionSnapshot(
+export async function fetchAgentSessionSnapshot(
   taskId: number | string
-): Promise<ClaudeSessionSnapshot> {
-  return apiRequest<ClaudeSessionSnapshot>(
-    `/api/claude/sessions/${encodeURIComponent(String(taskId))}`
+): Promise<AgentSessionSnapshot> {
+  return apiRequest<AgentSessionSnapshot>(
+    `/api/agent/sessions/${encodeURIComponent(String(taskId))}`
   );
 }
 
-export async function startClaudeSession(
+export async function startAgentSession(
   taskId: number | string,
   options: { forceFresh?: boolean; stage?: TaskStatus } = {}
-): Promise<ClaudeSessionSummary> {
-  const data = await apiRequest<{ session: ClaudeSessionSummary }>(
-    `/api/claude/sessions/${encodeURIComponent(String(taskId))}/start`,
+): Promise<AgentSessionSummary> {
+  const data = await apiRequest<{ session: AgentSessionSummary }>(
+    `/api/agent/sessions/${encodeURIComponent(String(taskId))}/start`,
     {
       method: 'POST',
       body: JSON.stringify(options),
@@ -112,29 +112,29 @@ export async function startClaudeSession(
   return data.session;
 }
 
-export async function sendClaudeInput(taskId: number | string, data: string): Promise<void> {
-  await apiRequest(`/api/claude/sessions/${encodeURIComponent(String(taskId))}/input`, {
+export async function sendAgentInput(taskId: number | string, data: string): Promise<void> {
+  await apiRequest(`/api/agent/sessions/${encodeURIComponent(String(taskId))}/input`, {
     method: 'POST',
     body: JSON.stringify({ data }),
   });
 }
 
-export async function resizeClaudeSession(
+export async function resizeAgentSession(
   taskId: number | string,
   cols: number,
   rows: number
 ): Promise<void> {
-  await apiRequest(`/api/claude/sessions/${encodeURIComponent(String(taskId))}/resize`, {
+  await apiRequest(`/api/agent/sessions/${encodeURIComponent(String(taskId))}/resize`, {
     method: 'POST',
     body: JSON.stringify({ cols, rows }),
   });
 }
 
-export async function stopClaudeSession(
+export async function stopAgentSession(
   taskId: number | string
-): Promise<ClaudeSessionSummary | null> {
-  const data = await apiRequest<{ session: ClaudeSessionSummary | null }>(
-    `/api/claude/sessions/${encodeURIComponent(String(taskId))}/stop`,
+): Promise<AgentSessionSummary | null> {
+  const data = await apiRequest<{ session: AgentSessionSummary | null }>(
+    `/api/agent/sessions/${encodeURIComponent(String(taskId))}/stop`,
     { method: 'POST' }
   );
   return data.session;

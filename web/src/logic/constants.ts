@@ -28,14 +28,14 @@ export const TASK_STATUSES: SelectOption<TaskStatus>[] = [
   { value: 'done', label: 'Done' },
 ];
 
-export const CLAUDE_STAGE_STATUSES: TaskStatus[] = [
+export const AGENT_STAGE_STATUSES: TaskStatus[] = [
   'in_planning',
   'implementation',
   'ready_for_review',
 ];
 
-export function isClaudeStageStatus(status: AnyStatus | string): status is TaskStatus {
-  return (CLAUDE_STAGE_STATUSES as string[]).includes(status);
+export function isAgentStageStatus(status: AnyStatus | string): status is TaskStatus {
+  return (AGENT_STAGE_STATUSES as string[]).includes(status);
 }
 
 export const ALL_FILTER_STATUSES: SelectOption[] = [

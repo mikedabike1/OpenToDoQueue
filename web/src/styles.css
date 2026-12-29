@@ -1364,7 +1364,7 @@ body {
     box-shadow 140ms ease;
 }
 
-.board-column.claude-stage-column {
+.board-column.agent-stage-column {
   background: #eef1f8;
   border-color: #d9e0f2;
 }
@@ -1398,7 +1398,7 @@ body {
   white-space: nowrap;
 }
 
-.claude-col-badge {
+.agent-col-badge {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
@@ -1449,7 +1449,7 @@ body {
   border-style: dashed;
 }
 
-/* Claude Code session card state highlights: Green / Yellow / Red / Running */
+/* Agent session card state highlights: Green / Yellow / Red / Running */
 .board-card.session-completed {
   background: #f0fdf4;
   border-color: #22c55e;
@@ -1644,7 +1644,7 @@ body {
   border-color: var(--border);
 }
 
-/* Claude Terminal Modal */
+/* Agent Terminal Modal */
 .terminal-modal-backdrop {
   position: fixed;
   inset: 0;

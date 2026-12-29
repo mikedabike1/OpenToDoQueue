@@ -7,15 +7,15 @@ export type TaskStatus =
   'todo' | 'in_planning' | 'implementation' | 'ready_for_review' | 'blocked' | 'done';
 export type AnyStatus = WorkItemStatus | TaskStatus;
 
-export type ClaudeSessionState = 'running' | 'completed' | 'needs_input' | 'error' | 'stopped';
+export type AgentSessionState = 'running' | 'completed' | 'needs_input' | 'error' | 'stopped';
 
-export interface ClaudeSessionSummary {
+export interface AgentSessionSummary {
   taskId: string;
   taskKey: string;
   taskTitle: string;
   stage: TaskStatus;
   sessionName: string;
-  state: ClaudeSessionState;
+  state: AgentSessionState;
   reason: string;
   active: boolean;
   pid: number | null;
@@ -25,8 +25,8 @@ export interface ClaudeSessionSummary {
   updatedAt: string;
 }
 
-export interface ClaudeSessionSnapshot {
-  session: ClaudeSessionSummary | null;
+export interface AgentSessionSnapshot {
+  session: AgentSessionSummary | null;
   buffer: string;
 }
 

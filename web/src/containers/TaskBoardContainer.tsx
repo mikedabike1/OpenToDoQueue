@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ClaudeTerminalModal } from '../components/ClaudeTerminalModal';
+import { AgentTerminalModal } from '../components/AgentTerminalModal';
 import { TaskBoardView } from '../components/TaskBoardView';
 import { buildDeleteWarning, collectAllTasksWithContext } from '../logic/workspace';
 import type {
   AnyStatus,
-  ClaudeSessionSummary,
+  AgentSessionSummary,
   Feature,
   FieldOption,
   Task,
@@ -15,7 +15,7 @@ import type {
 interface TaskBoardContainerProps {
   features: Feature[];
   standaloneTasks: Task[];
-  sessionsByTaskId: Record<string, ClaudeSessionSummary>;
+  sessionsByTaskId: Record<string, AgentSessionSummary>;
   fieldOptions: Record<string, FieldOption[]>;
   onOptionQuery: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
   onSaveItem: (
@@ -34,8 +34,8 @@ interface TaskBoardContainerProps {
   onStartSession: (
     taskId: number | string,
     options?: { forceFresh?: boolean; stage?: TaskStatus }
-  ) => Promise<ClaudeSessionSummary>;
-  onStopSession: (taskId: number | string) => Promise<ClaudeSessionSummary | null>;
+  ) => Promise<AgentSessionSummary>;
+  onStopSession: (taskId: number | string) => Promise<AgentSessionSummary | null>;
 }
 
 export function TaskBoardContainer({
@@ -77,7 +77,7 @@ export function TaskBoardContainer({
       />
 
       {selectedTask && modalState && (
-        <ClaudeTerminalModal
+        <AgentTerminalModal
           key={`${selectedTask.id}-${modalState.initialTab}`}
           task={selectedTask}
           session={sessionsByTaskId[String(selectedTask.id)]}

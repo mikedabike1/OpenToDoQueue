@@ -1,9 +1,9 @@
 import { ValidationError } from '../validation.js';
-import { isClaudeStage } from './prompts.js';
+import { isAgentStage } from './prompts.js';
 
 const openSseResponses = new Set();
 
-export function closeAllClaudeSseStreams() {
+export function closeAllAgentSseStreams() {
   for (const res of openSseResponses) {
     try {
       res.end();
@@ -69,29 +69,29 @@ export async function resolveTaskParentContext(adapter, task) {
   }
 }
 
-function handleBoardEventsStream(req, res, claudeManager) {
-  const unsubscribe = claudeManager.subscribeBoardEvents((evt) => {
+function handleBoardEventsStream(req, res, agentManager) {
+  const unsubscribe = agentManager.subscribeBoardEvents((evt) => {
     sendSseEvent(res, evt.type, evt);
   });
   openSseStream(req, res, unsubscribe);
-  sendSseEvent(res, 'init', { sessions: claudeManager.listSessions() });
+  sendSseEvent(res, 'init', { sessions: agentManager.listSessions() });
 }
 
-function handleTaskTerminalStream(req, res, claudeManager, taskId) {
-  const unsubscribe = claudeManager.subscribeTaskStream(taskId, (evt) => {
+function handleTaskTerminalStream(req, res, agentManager, taskId) {
+  const unsubscribe = agentManager.subscribeTaskStream(taskId, (evt) => {
     sendSseEvent(res, evt.type, evt);
   });
   openSseStream(req, res, unsubscribe);
-  sendSseEvent(res, 'snapshot', claudeManager.getSessionSnapshot(taskId));
+  sendSseEvent(res, 'snapshot', agentManager.getSessionSnapshot(taskId));
 }
 
-async function handleStartAction(req, res, adapter, claudeManager, taskId, readJsonBody, sendJson) {
+async function handleStartAction(req, res, adapter, agentManager, taskId, readJsonBody, sendJson) {
   const body = await readJsonBody(req);
   const task = await adapter.getTask(taskId);
   const requestedStage = body.stage ?? task.status;
-  const stage = isClaudeStage(requestedStage) ? requestedStage : 'implementation';
+  const stage = isAgentStage(requestedStage) ? requestedStage : 'implementation';
   const parentContext = await resolveTaskParentContext(adapter, task);
-  const session = claudeManager.startSession(task, {
+  const session = agentManager.startSession(task, {
     stage,
     forceFresh: Boolean(body.forceFresh),
     parentContext,
@@ -99,74 +99,73 @@ async function handleStartAction(req, res, adapter, claudeManager, taskId, readJ
   return sendJson(res, 200, { session });
 }
 
-async function handleInputAction(req, res, claudeManager, taskId, readJsonBody, sendJson) {
+async function handleInputAction(req, res, agentManager, taskId, readJsonBody, sendJson) {
   const body = await readJsonBody(req);
   if (typeof body.data !== 'string') {
     throw new ValidationError('Field "data" must be a string.');
   }
-  const active = claudeManager.writeInput(taskId, body.data);
+  const active = agentManager.writeInput(taskId, body.data);
   return sendJson(res, 200, { ok: true, active });
 }
 
-async function handleResizeAction(req, res, claudeManager, taskId, readJsonBody, sendJson) {
+async function handleResizeAction(req, res, agentManager, taskId, readJsonBody, sendJson) {
   const body = await readJsonBody(req);
   const cols = Number(body.cols ?? 120);
   const rows = Number(body.rows ?? 36);
   if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 10 || rows < 5) {
     throw new ValidationError('Invalid terminal dimensions.');
   }
-  const active = claudeManager.resizeSession(taskId, Math.floor(cols), Math.floor(rows));
+  const active = agentManager.resizeSession(taskId, Math.floor(cols), Math.floor(rows));
   return sendJson(res, 200, { ok: true, active });
 }
 
 function dispatchSessionAction(ctx, method, action) {
-  const { req, res, adapter, claudeManager, taskId, readJsonBody, sendJson } = ctx;
+  const { req, res, adapter, agentManager, taskId, readJsonBody, sendJson } = ctx;
   const handlers = {
     'GET:stream': () => {
-      handleTaskTerminalStream(req, res, claudeManager, taskId);
+      handleTaskTerminalStream(req, res, agentManager, taskId);
       return true;
     },
     'POST:start': () =>
-      handleStartAction(req, res, adapter, claudeManager, taskId, readJsonBody, sendJson),
-    'POST:input': () => handleInputAction(req, res, claudeManager, taskId, readJsonBody, sendJson),
-    'POST:resize': () =>
-      handleResizeAction(req, res, claudeManager, taskId, readJsonBody, sendJson),
-    'POST:stop': () => sendJson(res, 200, { session: claudeManager.stopSession(taskId) }),
+      handleStartAction(req, res, adapter, agentManager, taskId, readJsonBody, sendJson),
+    'POST:input': () => handleInputAction(req, res, agentManager, taskId, readJsonBody, sendJson),
+    'POST:resize': () => handleResizeAction(req, res, agentManager, taskId, readJsonBody, sendJson),
+    'POST:stop': () => sendJson(res, 200, { session: agentManager.stopSession(taskId) }),
   };
   const handler = handlers[`${method}:${action}`];
   return handler ? handler() : false;
 }
 
-export async function handleClaudeRoute(
+export async function handleAgentRoute(
   req,
   res,
   url,
   adapter,
-  claudeManager,
+  agentManager,
   { sendJson, readJsonBody }
 ) {
   const method = req.method ?? 'GET';
   const { pathname } = url;
 
-  if (!pathname.startsWith('/api/claude/')) return false;
-  if (!claudeManager) {
-    throw new ValidationError('Claude Code sessions are disabled on this server.', 503);
+  if (!pathname.startsWith('/api/agent/')) return false;
+  if (!agentManager) {
+    throw new ValidationError('Agent sessions are disabled on this server.', 503);
   }
 
-  if (method === 'GET' && pathname === '/api/claude/sessions') {
-    return sendJson(res, 200, { sessions: claudeManager.listSessions() });
+  if (method === 'GET' && pathname === '/api/agent/sessions') {
+    return sendJson(res, 200, { sessions: agentManager.listSessions() });
   }
-  if (method === 'GET' && pathname === '/api/claude/events') {
-    handleBoardEventsStream(req, res, claudeManager);
+  if (method === 'GET' && pathname === '/api/agent/events') {
+    handleBoardEventsStream(req, res, agentManager);
     return true;
   }
 
-  const snapMatch = pathname.match(/^\/api\/claude\/sessions\/([^/]+)$/);
+  const snapMatch = pathname.match(/^\/api\/agent\/sessions\/([^/]+)$/);
   if (snapMatch && method === 'GET') {
-    return sendJson(res, 200, claudeManager.getSessionSnapshot(decodeURIComponent(snapMatch[1])));
+    return sendJson(res, 200, agentManager.getSessionSnapshot(decodeURIComponent(snapMatch[1])));
   }
 
-  const actionMatch = pathname.match(/^\/api\/claude\/sessions\/([^/]+)\/([a-z]+)$/);
+  const actionMatch = pathname.match(/^\/api\/agent\/sessions\/([^/]+)\/([a-z]+)$/);
   if (!actionMatch) return false;
 
   return dispatchSessionAction(
@@ -174,7 +173,7 @@ export async function handleClaudeRoute(
       req,
       res,
       adapter,
-      claudeManager,
+      agentManager,
       taskId: decodeURIComponent(actionMatch[1]),
       readJsonBody,
       sendJson,

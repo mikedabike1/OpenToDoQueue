@@ -145,7 +145,7 @@ export function migrate(db) {
 
     ${TASKS_TABLE_DDL}
 
-    CREATE TABLE IF NOT EXISTS claude_task_sessions (
+    CREATE TABLE IF NOT EXISTS agent_task_sessions (
       task_id      TEXT PRIMARY KEY,
       session_name TEXT NOT NULL,
       stage        TEXT NOT NULL,

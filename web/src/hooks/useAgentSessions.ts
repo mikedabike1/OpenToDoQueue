@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchClaudeSessions, startClaudeSession, stopClaudeSession } from '../api/client';
-import type { ClaudeSessionSummary, TaskStatus } from '../types/domain';
+import { fetchAgentSessions, startAgentSession, stopAgentSession } from '../api/client';
+import type { AgentSessionSummary, TaskStatus } from '../types/domain';
 
-export function useClaudeSessions() {
-  const [sessionsByTaskId, setSessionsByTaskId] = useState<Record<string, ClaudeSessionSummary>>(
-    {}
-  );
+export function useAgentSessions() {
+  const [sessionsByTaskId, setSessionsByTaskId] = useState<Record<string, AgentSessionSummary>>({});
 
-  const applySessionList = useCallback((list: ClaudeSessionSummary[]) => {
-    const next: Record<string, ClaudeSessionSummary> = {};
+  const applySessionList = useCallback((list: AgentSessionSummary[]) => {
+    const next: Record<string, AgentSessionSummary> = {};
     for (const s of list) {
       next[String(s.taskId)] = s;
     }
@@ -18,7 +16,7 @@ export function useClaudeSessions() {
   useEffect(() => {
     let cancelled = false;
 
-    void fetchClaudeSessions()
+    void fetchAgentSessions()
       .then((list) => {
         if (!cancelled) applySessionList(list);
       })
@@ -26,12 +24,12 @@ export function useClaudeSessions() {
         // Ignore initial fetch errors while workspace initializes
       });
 
-    const source = new EventSource('/api/claude/events');
+    const source = new EventSource('/api/agent/events');
 
     source.addEventListener('init', (event) => {
       try {
         const payload = JSON.parse((event as MessageEvent).data) as {
-          sessions?: ClaudeSessionSummary[];
+          sessions?: AgentSessionSummary[];
         };
         if (!cancelled && payload.sessions) {
           applySessionList(payload.sessions);
@@ -44,7 +42,7 @@ export function useClaudeSessions() {
     source.addEventListener('session_updated', (event) => {
       try {
         const payload = JSON.parse((event as MessageEvent).data) as {
-          session?: ClaudeSessionSummary;
+          session?: AgentSessionSummary;
         };
         if (!cancelled && payload.session) {
           const session = payload.session;
@@ -81,7 +79,7 @@ export function useClaudeSessions() {
 
   const startSession = useCallback(
     async (taskId: number | string, options: { forceFresh?: boolean; stage?: TaskStatus } = {}) => {
-      const session = await startClaudeSession(taskId, options);
+      const session = await startAgentSession(taskId, options);
       setSessionsByTaskId((prev) => ({
         ...prev,
         [String(session.taskId)]: session,
@@ -92,7 +90,7 @@ export function useClaudeSessions() {
   );
 
   const stopSession = useCallback(async (taskId: number | string) => {
-    const session = await stopClaudeSession(taskId);
+    const session = await stopAgentSession(taskId);
     if (session) {
       setSessionsByTaskId((prev) => ({
         ...prev,

@@ -4,8 +4,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAdapter } from './adapters/index.js';
 import { handleApiRequest } from './api.js';
-import { closeAllClaudeSseStreams } from './claude/routes.js';
-import { ClaudeSessionManager } from './claude/session-manager.js';
+import { closeAllAgentSseStreams } from './agent/routes.js';
+import { AgentSessionManager } from './agent/session-manager.js';
 import { DB_PATH, HOST, PORT, PUBLIC_DIR, SOURCE_OF_TRUTH } from './config.js';
 
 const MIME_TYPES = {
@@ -62,22 +62,22 @@ export function createAppServer({
   source = SOURCE_OF_TRUTH,
   dbPath = DB_PATH,
   adapter: customAdapter = null,
-  claude = {},
+  agent = {},
 } = {}) {
   const adapter = customAdapter ?? createAdapter({ source, dbPath });
-  const claudeManager =
-    claude === false
+  const agentManager =
+    agent === false
       ? null
-      : new ClaudeSessionManager({
+      : new AgentSessionManager({
           db: /** @type {any} */ (adapter).db ?? null,
-          ...claude,
+          ...agent,
         });
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
 
     if (url.pathname.startsWith('/api/')) {
-      await handleApiRequest(req, res, url, adapter, claudeManager);
+      await handleApiRequest(req, res, url, adapter, agentManager);
       return;
     }
 
@@ -91,12 +91,12 @@ export function createAppServer({
   });
 
   server.on('close', () => {
-    closeAllClaudeSseStreams();
-    claudeManager?.shutdown();
+    closeAllAgentSseStreams();
+    agentManager?.shutdown();
     void adapter.close();
   });
 
-  return { server, adapter, db: /** @type {any} */ (adapter).db ?? null, claudeManager };
+  return { server, adapter, db: /** @type {any} */ (adapter).db ?? null, agentManager };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;

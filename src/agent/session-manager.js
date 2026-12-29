@@ -2,13 +2,13 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CLAUDE_CONFIG } from '../config.js';
+import { AGENT_CONFIG } from '../config.js';
 import { nowIso } from '../db.js';
 import { detectIdleSignal, detectImmediateSignal, isMissingResumedSession } from './detector.js';
 import {
-  buildClaudeCliArgs,
+  buildAgentCliArgs,
   buildStagePrompt,
-  isClaudeStage,
+  isAgentStage,
   sanitizeSessionName,
 } from './prompts.js';
 
@@ -91,15 +91,15 @@ function isQuickMenuResponse(data) {
   return data.includes('\r') || data.includes('\n') || /^[123yYnN]$/.test(data);
 }
 
-export class ClaudeSessionManager {
+export class AgentSessionManager {
   /**
    * @param {{ db?: any, bin?: string, workdir?: string, extraArgs?: string[], idleMs?: number, spawnPty?: any }} [options]
    */
   constructor({
     db = null,
-    bin = CLAUDE_CONFIG.bin,
-    workdir = CLAUDE_CONFIG.workdir,
-    extraArgs = CLAUDE_CONFIG.extraArgs,
+    bin = AGENT_CONFIG.bin,
+    workdir = AGENT_CONFIG.workdir,
+    extraArgs = AGENT_CONFIG.extraArgs,
     idleMs = DEFAULT_IDLE_MS,
     spawnPty = defaultSpawnPty,
   } = {}) {
@@ -119,7 +119,7 @@ export class ClaudeSessionManager {
   loadPersistedMetadata() {
     if (!this.db) return;
     try {
-      const rows = this.db.prepare('SELECT * FROM claude_task_sessions').all();
+      const rows = this.db.prepare('SELECT * FROM agent_task_sessions').all();
       for (const row of rows) {
         this.sessions.set(String(row.task_id), {
           taskId: String(row.task_id),
@@ -156,7 +156,7 @@ export class ClaudeSessionManager {
     try {
       this.db
         .prepare(
-          `INSERT INTO claude_task_sessions (task_id, session_name, stage, has_history, updated_at)
+          `INSERT INTO agent_task_sessions (task_id, session_name, stage, has_history, updated_at)
            VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(task_id) DO UPDATE SET
              session_name = excluded.session_name,
@@ -179,7 +179,7 @@ export class ClaudeSessionManager {
   deletePersistedMetadata(taskId) {
     if (!this.db) return;
     try {
-      this.db.prepare('DELETE FROM claude_task_sessions WHERE task_id = ?').run(String(taskId));
+      this.db.prepare('DELETE FROM agent_task_sessions WHERE task_id = ?').run(String(taskId));
     } catch {
       // Ignore if closed
     }
@@ -327,7 +327,7 @@ export class ClaudeSessionManager {
       : sanitizeSessionName(task.key || `TSK-${taskId}`, shortSuffix);
 
     const prompt = buildStagePrompt(task, stage, { resume: canResume, parentContext });
-    const args = buildClaudeCliArgs({
+    const args = buildAgentCliArgs({
       stage,
       sessionName,
       resume: canResume,
@@ -335,7 +335,7 @@ export class ClaudeSessionManager {
       extraArgs: this.extraArgs,
     });
 
-    const banner = `\r\n\x1b[1;36m━━━ Claude Code · ${task.key || `TSK-${taskId}`} · ${stage.replaceAll('_', ' ').toUpperCase()} ${canResume ? '(resumed)' : '(new session)'} ━━━\x1b[0m\r\n`;
+    const banner = `\r\n\x1b[1;36m━━━ Agent · ${task.key || `TSK-${taskId}`} · ${stage.replaceAll('_', ' ').toUpperCase()} ${canResume ? '(resumed)' : '(new session)'} ━━━\x1b[0m\r\n`;
     const now = nowIso();
 
     const entry = {
@@ -346,7 +346,7 @@ export class ClaudeSessionManager {
       sessionName,
       hasHistory: canResume,
       state: 'running',
-      reason: `Running Claude Code (${stage.replaceAll('_', ' ')})`,
+      reason: `Running agent (${stage.replaceAll('_', ' ')})`,
       active: true,
       pid: null,
       exitCode: null,
@@ -383,7 +383,7 @@ export class ClaudeSessionManager {
       });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      const msg = `\x1b[1;31m[claude-error] Failed to spawn session: ${errMsg}\x1b[0m\r\n`;
+      const msg = `\x1b[1;31m[agent-error] Failed to spawn session: ${errMsg}\x1b[0m\r\n`;
       entry.active = false;
       entry.exitCode = 127;
       this.appendOutput(entry, msg);
@@ -418,7 +418,7 @@ export class ClaudeSessionManager {
       const reason =
         entry.state === 'error' && entry.reason
           ? entry.reason
-          : err?.message || `Claude Code exited with code ${code}.`;
+          : err?.message || `Agent exited with code ${code}.`;
       return { state: 'error', reason, markHistory: false };
     }
 
@@ -428,7 +428,7 @@ export class ClaudeSessionManager {
     }
     return {
       state: 'completed',
-      reason: 'Claude Code session completed.',
+      reason: 'Agent session completed.',
       markHistory: true,
     };
   }
@@ -475,7 +475,7 @@ export class ClaudeSessionManager {
     const prevStatus = prevTask?.status ?? null;
     const nextStatus = nextTask.status;
 
-    if (isClaudeStage(nextStatus)) {
+    if (isAgentStage(nextStatus)) {
       if (prevStatus !== nextStatus) {
         return this.startSession(nextTask, { stage: nextStatus, parentContext });
       }
@@ -528,7 +528,7 @@ export class ClaudeSessionManager {
     if (text.includes('\r') || text.includes('\n')) {
       entry.typingDraft = false;
       entry.turnOutput = '';
-      this.transitionEntryState(entry, 'running', 'Running Claude Code...');
+      this.transitionEntryState(entry, 'running', 'Running agent...');
       this.scheduleIdleCheck(entry);
     } else {
       entry.typingDraft = true;

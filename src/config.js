@@ -59,7 +59,7 @@ export const TASK_STATUSES = [
   'blocked',
   'done',
 ];
-export const CLAUDE_TASK_STATUSES = ['in_planning', 'implementation', 'ready_for_review'];
+export const AGENT_TASK_STATUSES = ['in_planning', 'implementation', 'ready_for_review'];
 export const PRIORITIES = ['low', 'medium', 'high', 'critical'];
 
 export const STATUS_LABELS = {
@@ -75,8 +75,10 @@ export const STATUS_LABELS = {
   done: 'Done',
 };
 
-export const CLAUDE_CONFIG = {
-  bin: process.env.CLAUDE_BIN ?? 'claude',
-  workdir: process.env.CLAUDE_WORKDIR ? path.resolve(process.env.CLAUDE_WORKDIR) : ROOT_DIR,
-  extraArgs: (process.env.CLAUDE_ARGS ?? '').split(/\s+/).filter(Boolean),
+const agentWorkdir = process.env.AGENT_WORKDIR ?? process.env.CLAUDE_WORKDIR;
+
+export const AGENT_CONFIG = {
+  bin: process.env.AGENT_BIN ?? process.env.CLAUDE_BIN ?? 'claude',
+  workdir: agentWorkdir ? path.resolve(agentWorkdir) : ROOT_DIR,
+  extraArgs: (process.env.AGENT_ARGS ?? process.env.CLAUDE_ARGS ?? '').split(/\s+/).filter(Boolean),
 };

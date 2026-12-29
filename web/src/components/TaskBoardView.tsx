@@ -1,20 +1,20 @@
 import { useState, type DragEvent } from 'react';
-import { isClaudeStageStatus, TASK_STATUSES } from '../logic/constants';
-import type { AnyStatus, ClaudeSessionSummary, TaskStatus, TaskWithContext } from '../types/domain';
+import { isAgentStageStatus, TASK_STATUSES } from '../logic/constants';
+import type { AnyStatus, AgentSessionSummary, TaskStatus, TaskWithContext } from '../types/domain';
 import { StatusSelect, WorkItemMetaPills } from './MetaBadges';
 
 interface TaskBoardViewProps {
   tasks: TaskWithContext[];
-  sessionsByTaskId: Record<string, ClaudeSessionSummary>;
+  sessionsByTaskId: Record<string, AgentSessionSummary>;
   onSelectTask: (task: TaskWithContext, initialTab?: 'terminal' | 'details') => void;
   onStatusChange: (task: TaskWithContext, status: AnyStatus) => void;
 }
 
 function cardHighlightClass(
   task: TaskWithContext,
-  session: ClaudeSessionSummary | undefined
+  session: AgentSessionSummary | undefined
 ): string {
-  if (!session || !isClaudeStageStatus(task.status)) return '';
+  if (!session || !isAgentStageStatus(task.status)) return '';
   switch (session.state) {
     case 'completed':
       return ' session-completed';
@@ -29,7 +29,7 @@ function cardHighlightClass(
   }
 }
 
-function sessionStatusLabel(session: ClaudeSessionSummary): string {
+function sessionStatusLabel(session: AgentSessionSummary): string {
   switch (session.state) {
     case 'completed':
       return 'Completed';
@@ -38,7 +38,7 @@ function sessionStatusLabel(session: ClaudeSessionSummary): string {
     case 'error':
       return 'Session Error';
     case 'running':
-      return 'Claude Running';
+      return 'Agent Running';
     default:
       return 'Session Idle';
   }
@@ -97,13 +97,13 @@ export function TaskBoardView({
       <div className="board-grid">
         {TASK_STATUSES.map((statusMeta) => {
           const items = tasks.filter((t) => t.status === statusMeta.value);
-          const isClaudeCol = isClaudeStageStatus(statusMeta.value);
+          const isAgentCol = isAgentStageStatus(statusMeta.value);
           const isDropTarget = dropColumn === statusMeta.value;
 
           return (
             <div
               key={statusMeta.value}
-              className={`board-column${isClaudeCol ? ' claude-stage-column' : ''}${
+              className={`board-column${isAgentCol ? ' agent-stage-column' : ''}${
                 isDropTarget ? ' drop-active' : ''
               }`}
               data-column-status={statusMeta.value}
@@ -114,12 +114,12 @@ export function TaskBoardView({
               <div className="board-col-header">
                 <div className="board-col-heading">
                   <h2 className="board-col-title">{statusMeta.label}</h2>
-                  {isClaudeCol && (
+                  {isAgentCol && (
                     <span
-                      className="claude-col-badge"
-                      title="Moving a task here starts a local Claude Code session"
+                      className="agent-col-badge"
+                      title="Moving a task here starts a local coding agent session"
                     >
-                      Claude
+                      Agent
                     </span>
                   )}
                 </div>
@@ -130,7 +130,7 @@ export function TaskBoardView({
                 const session = sessionsByTaskId[String(task.id)];
                 const highlight = cardHighlightClass(task, session);
                 const isDragging = draggedTaskId === String(task.id);
-                const opensTerminal = isClaudeStageStatus(task.status) || Boolean(session);
+                const opensTerminal = isAgentStageStatus(task.status) || Boolean(session);
 
                 return (
                   <div
@@ -146,7 +146,7 @@ export function TaskBoardView({
                     <div className="board-card-top">
                       <span className="key-badge key-task">{task.key}</span>
                       <div className="board-card-top-right">
-                        {isClaudeStageStatus(task.status) && session && (
+                        {isAgentStageStatus(task.status) && session && (
                           <span
                             className={`session-pill session-pill-${session.state}`}
                             title={session.reason || sessionStatusLabel(session)}
@@ -173,7 +173,7 @@ export function TaskBoardView({
                     <div className="board-card-title">{task.title}</div>
                     <div className="board-card-parent">{task.parentLabel}</div>
 
-                    {isClaudeStageStatus(task.status) && session?.reason && (
+                    {isAgentStageStatus(task.status) && session?.reason && (
                       <div className="board-card-session-note">{session.reason}</div>
                     )}
 

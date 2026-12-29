@@ -1,4 +1,4 @@
-import { CLAUDE_TASK_STATUSES } from '../config.js';
+import { AGENT_TASK_STATUSES } from '../config.js';
 
 const STAGE_TITLES = {
   in_planning: 'In Planning',
@@ -24,8 +24,8 @@ const RESUME_INSTRUCTIONS = {
     'This ticket has moved to Ready for Review. Run tests/checks, audit the diff for regressions or edge cases, and summarize review readiness.',
 };
 
-export function isClaudeStage(status) {
-  return CLAUDE_TASK_STATUSES.includes(status);
+export function isAgentStage(status) {
+  return AGENT_TASK_STATUSES.includes(status);
 }
 
 export function sanitizeSessionName(taskKey, suffix = '') {
@@ -70,7 +70,7 @@ export function buildStagePrompt(task, stage, { resume = false, parentContext = 
 /**
  * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
  */
-export function buildClaudeCliArgs({ stage, sessionName, resume = false, prompt, extraArgs = [] }) {
+export function buildAgentCliArgs({ stage, sessionName, resume = false, prompt, extraArgs = [] }) {
   const modeArgs =
     stage === 'in_planning'
       ? ['--permission-mode', 'plan']

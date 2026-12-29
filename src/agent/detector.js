@@ -4,12 +4,12 @@ const ANSI_REGEX =
   /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\))/g;
 
 const ERROR_PATTERNS = [
-  { pattern: /\[claude-error\]/i, reason: 'Claude Code failed to start or encountered an error.' },
-  { pattern: /\bAPI Error:\s*([^\r\n]+)/i, reason: 'Claude API error.' },
-  { pattern: /\bAuthentication (?:error|failed)/i, reason: 'Claude authentication failed.' },
+  { pattern: /\[agent-error\]/i, reason: 'Agent failed to start or encountered an error.' },
+  { pattern: /\bAPI Error:\s*([^\r\n]+)/i, reason: 'Agent API error.' },
+  { pattern: /\bAuthentication (?:error|failed)/i, reason: 'Agent authentication failed.' },
   { pattern: /\bInvalid API key\b/i, reason: 'Invalid Anthropic API key.' },
   { pattern: /\bCredit balance is too low\b/i, reason: 'Anthropic credit balance is too low.' },
-  { pattern: /\bNot logged in\b/i, reason: 'Claude Code is not logged in (run /login).' },
+  { pattern: /\bNot logged in\b/i, reason: 'Agent CLI is not logged in.' },
   { pattern: /\bUnhandledPromiseRejection\b/i, reason: 'Unhandled runtime exception in session.' },
   { pattern: /\bError:\s*EACCES\b/i, reason: 'Filesystem permission error in session.' },
   { pattern: /\bSession error:/i, reason: 'Session reported an error.' },
@@ -100,8 +100,8 @@ export function detectIdleSignal(recentRawTail) {
 
   const lastLine = lines[lines.length - 1];
   if (lastLine.endsWith('?')) {
-    return { state: 'needs_input', reason: 'Claude asked a question and is waiting for feedback.' };
+    return { state: 'needs_input', reason: 'Agent asked a question and is waiting for feedback.' };
   }
 
-  return { state: 'completed', reason: 'Claude finished the current stage turn.' };
+  return { state: 'completed', reason: 'Agent finished the current stage turn.' };
 }

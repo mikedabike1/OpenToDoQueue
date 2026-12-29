@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ToastStack } from '../components/ToastStack';
 import { Toolbar } from '../components/Toolbar';
 import { TopBar } from '../components/TopBar';
-import { useClaudeSessions } from '../hooks/useClaudeSessions';
+import { useAgentSessions } from '../hooks/useAgentSessions';
 import { useFieldOptions } from '../hooks/useFieldOptions';
 import { useToasts } from '../hooks/useToasts';
 import { useWorkspace } from '../hooks/useWorkspace';
@@ -30,7 +30,7 @@ export function AppContainer() {
   const { toasts, showToast } = useToasts();
   const { options: fieldOptions, loadOption } = useFieldOptions();
   const workspace = useWorkspace({ showToast });
-  const claudeSessions = useClaudeSessions();
+  const agentSessions = useAgentSessions();
 
   const openCreateDrawer = useCallback(
     (kind: WorkItemKind, defaults: Record<string, string | number | null> = {}) => {
@@ -138,14 +138,14 @@ export function AppContainer() {
           <TaskBoardContainer
             features={workspace.tree.features}
             standaloneTasks={workspace.tree.standaloneTasks}
-            sessionsByTaskId={claudeSessions.sessionsByTaskId}
+            sessionsByTaskId={agentSessions.sessionsByTaskId}
             fieldOptions={fieldOptions}
             onOptionQuery={(field, q) => void loadOption(field, q)}
             onSaveItem={workspace.updateItem}
             onStatusChange={workspace.changeItemStatus}
             onDeleteItem={workspace.removeItem}
-            onStartSession={claudeSessions.startSession}
-            onStopSession={claudeSessions.stopSession}
+            onStartSession={agentSessions.startSession}
+            onStopSession={agentSessions.stopSession}
           />
         )}
       </main>

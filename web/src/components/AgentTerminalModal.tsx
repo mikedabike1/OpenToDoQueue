@@ -2,12 +2,12 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef, useState } from 'react';
-import { resizeClaudeSession, sendClaudeInput } from '../api/client';
-import { isClaudeStageStatus } from '../logic/constants';
+import { resizeAgentSession, sendAgentInput } from '../api/client';
+import { isAgentStageStatus } from '../logic/constants';
 import type {
   AnyStatus,
-  ClaudeSessionSnapshot,
-  ClaudeSessionSummary,
+  AgentSessionSnapshot,
+  AgentSessionSummary,
   Feature,
   FieldOption,
   TaskStatus,
@@ -16,9 +16,9 @@ import type {
 import { InlineFullEditor } from './InlineFullEditor';
 import { StatusSelect } from './MetaBadges';
 
-interface ClaudeTerminalModalProps {
+interface AgentTerminalModalProps {
   task: TaskWithContext;
-  session?: ClaudeSessionSummary;
+  session?: AgentSessionSummary;
   initialTab?: 'terminal' | 'details';
   features: Feature[];
   fieldOptions: Record<string, FieldOption[]>;
@@ -29,12 +29,12 @@ interface ClaudeTerminalModalProps {
   onStartSession: (options?: {
     forceFresh?: boolean;
     stage?: TaskStatus;
-  }) => Promise<ClaudeSessionSummary>;
-  onStopSession: () => Promise<ClaudeSessionSummary | null>;
+  }) => Promise<AgentSessionSummary>;
+  onStopSession: () => Promise<AgentSessionSummary | null>;
   onClose: () => void;
 }
 
-function stateBadgeText(session: ClaudeSessionSummary | null | undefined): string {
+function stateBadgeText(session: AgentSessionSummary | null | undefined): string {
   if (!session) return 'No Session';
   switch (session.state) {
     case 'completed':
@@ -50,7 +50,7 @@ function stateBadgeText(session: ClaudeSessionSummary | null | undefined): strin
   }
 }
 
-export function ClaudeTerminalModal({
+export function AgentTerminalModal({
   task,
   session,
   initialTab = 'terminal',
@@ -63,9 +63,9 @@ export function ClaudeTerminalModal({
   onStartSession,
   onStopSession,
   onClose,
-}: ClaudeTerminalModalProps) {
+}: AgentTerminalModalProps) {
   const [activeTab, setActiveTab] = useState<'terminal' | 'details'>(initialTab);
-  const [liveSession, setLiveSession] = useState<ClaudeSessionSummary | null>(session ?? null);
+  const [liveSession, setLiveSession] = useState<AgentSessionSummary | null>(session ?? null);
   const [busyAction, setBusyAction] = useState(false);
 
   const termContainerRef = useRef<HTMLDivElement | null>(null);
@@ -109,7 +109,7 @@ export function ClaudeTerminalModal({
         const payload = inputQueueRef.current;
         inputQueueRef.current = '';
         try {
-          await sendClaudeInput(taskId, payload);
+          await sendAgentInput(taskId, payload);
         } catch {
           // Ignore transient write error if session exited
         }
@@ -168,7 +168,7 @@ export function ClaudeTerminalModal({
       try {
         fitAddon.fit();
         if (term.cols >= 10 && term.rows >= 5) {
-          void resizeClaudeSession(task.id, term.cols, term.rows).catch(() => {});
+          void resizeAgentSession(task.id, term.cols, term.rows).catch(() => {});
         }
       } catch {
         // Ignore fit before layout settles
@@ -186,12 +186,12 @@ export function ClaudeTerminalModal({
     });
     observer.observe(container);
 
-    const streamUrl = `/api/claude/sessions/${encodeURIComponent(String(task.id))}/stream`;
+    const streamUrl = `/api/agent/sessions/${encodeURIComponent(String(task.id))}/stream`;
     const source = new EventSource(streamUrl);
 
     source.addEventListener('snapshot', (event) => {
       try {
-        const snap = JSON.parse((event as MessageEvent).data) as ClaudeSessionSnapshot;
+        const snap = JSON.parse((event as MessageEvent).data) as AgentSessionSnapshot;
         term.reset();
         if (snap.buffer) {
           term.write(snap.buffer);
@@ -203,14 +203,12 @@ export function ClaudeTerminalModal({
           !snap.session &&
           !snap.buffer &&
           !autoStartedRef.current &&
-          isClaudeStageStatus(taskStatusRef.current)
+          isAgentStageStatus(taskStatusRef.current)
         ) {
           autoStartedRef.current = true;
           void onStartSessionRef.current({ stage: taskStatusRef.current });
         } else if (!snap.session && !snap.buffer) {
-          term.writeln(
-            '\x1b[2mNo Claude Code session has been started for this ticket yet.\x1b[0m'
-          );
+          term.writeln('\x1b[2mNo agent session has been started for this ticket yet.\x1b[0m');
           term.writeln(
             '\x1b[2mMove the ticket to In Planning, Implementation, or Ready for Review (or click Start Session above).\x1b[0m'
           );
@@ -234,7 +232,7 @@ export function ClaudeTerminalModal({
     source.addEventListener('state', (event) => {
       try {
         const payload = JSON.parse((event as MessageEvent).data) as {
-          session?: ClaudeSessionSummary;
+          session?: AgentSessionSummary;
         };
         if (payload.session) {
           setLiveSession(payload.session);
@@ -259,7 +257,7 @@ export function ClaudeTerminalModal({
   const handleRestart = async (forceFresh: boolean) => {
     setBusyAction(true);
     try {
-      const stage = isClaudeStageStatus(task.status) ? task.status : 'implementation';
+      const stage = isAgentStageStatus(task.status) ? task.status : 'implementation';
       const started = await onStartSession({ forceFresh, stage });
       setLiveSession(started);
       terminalRef.current?.focus();
@@ -291,7 +289,7 @@ export function ClaudeTerminalModal({
         className={`terminal-modal state-${currentState}`}
         role="dialog"
         aria-modal="true"
-        aria-label={`Claude Code terminal for ${task.key}`}
+        aria-label={`Agent terminal for ${task.key}`}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="terminal-modal-header">
@@ -304,7 +302,7 @@ export function ClaudeTerminalModal({
                 {stateBadgeText(liveSession)}
               </span>
               {liveSession?.sessionName && (
-                <span className="meta-pill" title="Claude Code session name">
+                <span className="meta-pill" title="Agent session name">
                   {liveSession.sessionName}
                 </span>
               )}
@@ -322,7 +320,7 @@ export function ClaudeTerminalModal({
                 className={`terminal-tab-btn${activeTab === 'terminal' ? ' active' : ''}`}
                 onClick={() => setActiveTab('terminal')}
               >
-                Claude Terminal
+                Agent Terminal
               </button>
               <button
                 type="button"
@@ -360,7 +358,7 @@ export function ClaudeTerminalModal({
                   type="button"
                   className="btn btn-secondary btn-xs"
                   disabled={busyAction}
-                  title="Start a brand-new Claude session for this stage"
+                  title="Start a brand-new agent session for this stage"
                   onClick={() => void handleRestart(true)}
                 >
                   New Session
@@ -381,7 +379,7 @@ export function ClaudeTerminalModal({
                 <div className="terminal-banner-text">
                   <strong>Action required:</strong>{' '}
                   {liveSession.reason ||
-                    'Claude needs your permission or feedback in the terminal below.'}
+                    'Agent needs your permission or feedback in the terminal below.'}
                 </div>
                 <div className="terminal-banner-actions">
                   <button
@@ -413,7 +411,7 @@ export function ClaudeTerminalModal({
               <div className="terminal-banner banner-completed" role="status">
                 <div className="terminal-banner-text">
                   <strong>Stage completed:</strong>{' '}
-                  {liveSession.reason || 'Claude finished the current workflow turn.'}
+                  {liveSession.reason || 'Agent finished the current workflow turn.'}
                 </div>
               </div>
             )}
@@ -422,7 +420,7 @@ export function ClaudeTerminalModal({
               <div className="terminal-banner banner-error" role="alert">
                 <div className="terminal-banner-text">
                   <strong>Session error:</strong>{' '}
-                  {liveSession.reason || 'Claude Code encountered an error.'}
+                  {liveSession.reason || 'Agent encountered an error.'}
                 </div>
                 <div className="terminal-banner-actions">
                   <button
