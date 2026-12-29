@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { fetchFieldOptions } from '../api/client';
-import { normalizeWorkItemPayload } from '../logic/workspace';
+import { buildWorkItemDraft, buildWorkItemPatch } from '../workspace';
 import type { AnyWorkItem, ApiError, Feature, FieldOption, WorkItemKind } from '../types/domain';
 import { CollaborationPanel } from './CollaborationPanel';
 import { WorkItemFields } from './WorkItemFields';
@@ -12,42 +11,11 @@ interface InlineFullEditorProps {
   features: Feature[];
   fieldOptions: Record<string, FieldOption[]>;
   isBoard?: boolean;
+  onLoadLiveStatusOptions: (kind: WorkItemKind, key: string) => Promise<FieldOption[]>;
   onOptionQuery: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
   onSave: (payload: Record<string, unknown>) => Promise<void>;
   onDelete: () => Promise<void>;
   onCancel: () => void;
-}
-
-function itemToFormValues(item: AnyWorkItem, descriptionOverride?: string): Record<string, string> {
-  const base: Record<string, string> = {
-    title: item.title ?? '',
-    description: descriptionOverride ?? item.description ?? '',
-    status: item.status ?? '',
-    priority: item.priority ?? 'medium',
-    assignee: item.assignee ?? '',
-    team: item.team ?? '',
-    iteration: item.iteration ?? '',
-    labels: Array.isArray(item.labels) ? item.labels.join(', ') : '',
-  };
-  if ('target_date' in item) {
-    base.target_date = item.target_date ?? '';
-  }
-  if ('feature_id' in item) {
-    base.feature_id = String(item.feature_id ?? '');
-    base.story_points =
-      item.story_points === null || item.story_points === undefined
-        ? ''
-        : String(item.story_points);
-    base.acceptance_criteria = item.acceptance_criteria ?? '';
-  }
-  if ('pbi_id' in item) {
-    base.pbi_id = item.pbi_id === null || item.pbi_id === undefined ? '' : String(item.pbi_id);
-    base.estimate_hours =
-      item.estimate_hours === null || item.estimate_hours === undefined
-        ? ''
-        : String(item.estimate_hours);
-  }
-  return base;
 }
 
 export function InlineFullEditor({
@@ -57,13 +25,14 @@ export function InlineFullEditor({
   features,
   fieldOptions,
   isBoard = false,
+  onLoadLiveStatusOptions,
   onOptionQuery,
   onSave,
   onDelete,
   onCancel,
 }: InlineFullEditorProps) {
   const [values, setValues] = useState<Record<string, string>>(() =>
-    itemToFormValues(item, initialDescription)
+    buildWorkItemDraft(kind, item, {}, initialDescription)
   );
   const [liveStatusOptions, setLiveStatusOptions] = useState<FieldOption[]>([]);
   const [error, setError] = useState<ApiError | null>(null);
@@ -71,11 +40,9 @@ export function InlineFullEditor({
 
   useEffect(() => {
     let active = true;
-    // Only request live transitions for items that have external workflow keys (e.g. Jira)
-    if (!item.external_url) return;
-    fetchFieldOptions('status', '', { kind, id: item.key })
+    onLoadLiveStatusOptions(kind, item.key)
       .then((opts) => {
-        if (active && opts.some((o) => o.id !== undefined)) {
+        if (active && opts.length > 0) {
           setLiveStatusOptions(opts);
         }
       })
@@ -85,7 +52,7 @@ export function InlineFullEditor({
     return () => {
       active = false;
     };
-  }, [item.external_url, item.key, kind]);
+  }, [item.key, kind, onLoadLiveStatusOptions]);
 
   const handleFieldChange = (name: string, value: string) => {
     setValues((prev) => ({ ...prev, [name]: value }));
@@ -96,21 +63,7 @@ export function InlineFullEditor({
     setError(null);
     setSaving(true);
     try {
-      const payload = normalizeWorkItemPayload(kind, values);
-
-      // Avoid overwriting rich remote descriptions (e.g. Jira ADF) when unchanged
-      if ((values.description ?? '') === (item.description ?? '')) {
-        delete payload.description;
-      }
-
-      // Send transition_id when a live workflow transition was selected
-      if (typeof values.status === 'string' && values.status.startsWith('transition:')) {
-        payload.transition_id = values.status.slice('transition:'.length);
-        delete payload.status;
-      } else if (values.status === item.status) {
-        delete payload.status;
-      }
-
+      const payload = buildWorkItemPatch(kind, values, item);
       await onSave(payload);
     } catch (err) {
       setError(err as ApiError);

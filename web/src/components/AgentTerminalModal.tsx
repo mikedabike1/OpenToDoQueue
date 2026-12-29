@@ -22,6 +22,7 @@ interface AgentTerminalModalProps {
   initialTab?: 'terminal' | 'details';
   features: Feature[];
   fieldOptions: Record<string, FieldOption[]>;
+  onLoadLiveStatusOptions: (kind: 'feature' | 'pbi' | 'task', key: string) => Promise<FieldOption[]>;
   onOptionQuery: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
   onStatusChange: (status: AnyStatus) => void;
   onSaveDetails: (payload: Record<string, unknown>) => Promise<void>;
@@ -56,6 +57,7 @@ export function AgentTerminalModal({
   initialTab = 'terminal',
   features,
   fieldOptions,
+  onLoadLiveStatusOptions,
   onOptionQuery,
   onStatusChange,
   onSaveDetails,
@@ -448,6 +450,7 @@ export function AgentTerminalModal({
               item={task}
               features={features}
               fieldOptions={fieldOptions}
+              onLoadLiveStatusOptions={onLoadLiveStatusOptions}
               onOptionQuery={onOptionQuery}
               onSave={async (payload) => {
                 await onSaveDetails(payload);
