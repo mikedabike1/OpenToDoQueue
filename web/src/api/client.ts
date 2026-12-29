@@ -1,9 +1,12 @@
 import type {
   ApiError,
+  AgentSessionSnapshot,
+  AgentSessionSummary,
   CommentItem,
   FieldOption,
   FilterState,
   IssueLinkItem,
+  TaskStatus,
   TreeResponse,
   WorkItemKind,
 } from '../types/domain';
@@ -80,6 +83,61 @@ export async function updateWorkItem(
 
 export async function deleteWorkItem(kind: WorkItemKind, id: number | string) {
   return apiRequest(endpointFor(kind, id), { method: 'DELETE' });
+}
+
+export async function fetchAgentSessions(): Promise<AgentSessionSummary[]> {
+  const data = await apiRequest<{ sessions?: AgentSessionSummary[] }>('/api/agent/sessions');
+  return data.sessions ?? [];
+}
+
+export async function fetchAgentSessionSnapshot(
+  taskId: number | string
+): Promise<AgentSessionSnapshot> {
+  return apiRequest<AgentSessionSnapshot>(
+    `/api/agent/sessions/${encodeURIComponent(String(taskId))}`
+  );
+}
+
+export async function startAgentSession(
+  taskId: number | string,
+  options: { forceFresh?: boolean; stage?: TaskStatus } = {}
+): Promise<AgentSessionSummary> {
+  const data = await apiRequest<{ session: AgentSessionSummary }>(
+    `/api/agent/sessions/${encodeURIComponent(String(taskId))}/start`,
+    {
+      method: 'POST',
+      body: JSON.stringify(options),
+    }
+  );
+  return data.session;
+}
+
+export async function sendAgentInput(taskId: number | string, data: string): Promise<void> {
+  await apiRequest(`/api/agent/sessions/${encodeURIComponent(String(taskId))}/input`, {
+    method: 'POST',
+    body: JSON.stringify({ data }),
+  });
+}
+
+export async function resizeAgentSession(
+  taskId: number | string,
+  cols: number,
+  rows: number
+): Promise<void> {
+  await apiRequest(`/api/agent/sessions/${encodeURIComponent(String(taskId))}/resize`, {
+    method: 'POST',
+    body: JSON.stringify({ cols, rows }),
+  });
+}
+
+export async function stopAgentSession(
+  taskId: number | string
+): Promise<AgentSessionSummary | null> {
+  const data = await apiRequest<{ session: AgentSessionSummary | null }>(
+    `/api/agent/sessions/${encodeURIComponent(String(taskId))}/stop`,
+    { method: 'POST' }
+  );
+  return data.session;
 }
 
 export async function fetchComments(
