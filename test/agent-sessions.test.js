@@ -600,8 +600,14 @@ describe('AgentSessionManager in-process coordinator', () => {
     });
     try {
       // Non-agent edits and transitions must NOT call resolveParentContext
-      await mgr.handleTaskLifecycle({ id: 1, status: 'todo' }, { id: 1, status: 'todo', title: 'Edit' });
-      await mgr.handleTaskLifecycle({ id: 1, status: 'todo' }, { id: 1, status: 'done', title: 'Done' });
+      await mgr.handleTaskLifecycle(
+        { id: 1, status: 'todo' },
+        { id: 1, status: 'todo', title: 'Edit' }
+      );
+      await mgr.handleTaskLifecycle(
+        { id: 1, status: 'todo' },
+        { id: 1, status: 'done', title: 'Done' }
+      );
       assert.equal(parentLookups, 0);
 
       // Entering an agent stage calls it once

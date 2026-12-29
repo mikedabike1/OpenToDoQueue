@@ -1,9 +1,5 @@
 import { isAgentStageStatus } from './logic/constants.ts';
-import type {
-  AgentSessionSnapshot,
-  AgentSessionSummary,
-  TaskStatus,
-} from './types/domain.ts';
+import type { AgentSessionSnapshot, AgentSessionSummary, TaskStatus } from './types/domain.ts';
 
 export interface AgentTransport {
   fetchSessions(): Promise<AgentSessionSummary[]>;

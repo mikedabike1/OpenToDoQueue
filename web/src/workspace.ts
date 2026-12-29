@@ -275,8 +275,9 @@ export function createWorkspaceController({
   transport,
   history = noopHistory,
   debounceMs = 250,
-  onToast = () => {},
+  onToast: initialOnToast = () => {},
 }: WorkspaceControllerOptions) {
+  let onToast = initialOnToast;
   const initialNav = readInitialUrlState(history.getSearch());
   const listeners = new Set<() => void>();
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -562,6 +563,9 @@ export function createWorkspaceController({
       return () => {
         listeners.delete(listener);
       };
+    },
+    setToastHandler: (handler: (message: string, isError?: boolean) => void) => {
+      onToast = handler;
     },
     start,
     setView,

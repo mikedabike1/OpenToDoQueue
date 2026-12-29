@@ -22,7 +22,10 @@ interface AgentTerminalModalProps {
   initialTab?: 'terminal' | 'details';
   features: Feature[];
   fieldOptions: Record<string, FieldOption[]>;
-  onLoadLiveStatusOptions: (kind: 'feature' | 'pbi' | 'task', key: string) => Promise<FieldOption[]>;
+  onLoadLiveStatusOptions: (
+    kind: 'feature' | 'pbi' | 'task',
+    key: string
+  ) => Promise<FieldOption[]>;
   onOptionQuery: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
   onStatusChange: (status: AnyStatus) => void;
   onSaveDetails: (payload: Record<string, unknown>) => Promise<void>;
@@ -347,8 +350,7 @@ export function AgentTerminalModal({
             {session?.state === 'error' && (
               <div className="terminal-banner banner-error" role="alert">
                 <div className="terminal-banner-text">
-                  <strong>Session error:</strong>{' '}
-                  {session.reason || 'Agent encountered an error.'}
+                  <strong>Session error:</strong> {session.reason || 'Agent encountered an error.'}
                 </div>
                 <div className="terminal-banner-actions">
                   <button

@@ -26,17 +26,10 @@ export default tseslint.config(
     },
   },
 
-  // Developer CLI tooling: file paths come from the local operator's CLI flags, not untrusted input.
+  // Developer CLI tooling and tests: file paths come from local flags or temp dirs, not untrusted input.
   {
-    files: ['scripts/**/*.js'],
+    files: ['scripts/**/*.js', 'test/**/*.js'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
-  },
-
-  // Legacy vanilla browser app
-  {
-    files: ['public/**/*.js'],
-    languageOptions: { globals: globals.browser, sourceType: 'module' },
-    rules: { eqeqeq: ['error', 'always', { null: 'ignore' }], 'no-var': 'error' },
   },
 
   // React + TypeScript frontend

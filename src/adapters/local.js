@@ -136,7 +136,12 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
     const kind = assertWorkItemKind(rawKind);
     const table = TABLE_BY_KIND[kind];
 
-    if (kind === 'pbi' && options.featureId !== null && options.featureId !== undefined && options.featureId !== '') {
+    if (
+      kind === 'pbi' &&
+      options.featureId !== null &&
+      options.featureId !== undefined &&
+      options.featureId !== ''
+    ) {
       const parsed = parseId(options.featureId, 'feature_id');
       return this.db
         .prepare('SELECT * FROM pbis WHERE feature_id = ? ORDER BY sort_order ASC, id ASC')
@@ -305,6 +310,7 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
     const id = parseId(rawId, `${label} ID`);
     this.assertExists(table, id, label);
 
+    /** @type {Record<string, any>} */
     const next = { ...fields };
     if (kind === 'pbi' && next.feature_id !== undefined) {
       next.feature_id = parseId(next.feature_id, 'feature_id');

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   createWorkItem,
   deleteWorkItem,
@@ -32,20 +32,18 @@ interface UseWorkspaceOptions {
 }
 
 export function useWorkspace({ showToast }: UseWorkspaceOptions) {
-  const toastRef = useRef(showToast);
-  useEffect(() => {
-    toastRef.current = showToast;
-  }, [showToast]);
-
   const controller = useMemo(
     () =>
       createWorkspaceController({
         transport: browserTransport,
         history: browserHistory,
-        onToast: (message, isError) => toastRef.current(message, isError),
       }),
     []
   );
+
+  useEffect(() => {
+    controller.setToastHandler(showToast);
+  }, [controller, showToast]);
 
   useEffect(() => controller.start(), [controller]);
 

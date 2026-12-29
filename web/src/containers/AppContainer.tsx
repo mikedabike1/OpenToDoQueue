@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
 import { AgentTerminalModal } from '../components/AgentTerminalModal';
 import { CreateDrawer } from '../components/CreateDrawer';
 import { HierarchyDrillView } from '../components/HierarchyDrillView';
@@ -13,13 +21,7 @@ import { useToasts } from '../hooks/useToasts';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { buildDeleteWarning, collectAllTasksWithContext } from '../logic/workspace';
 import { buildWorkItemDraft, buildWorkItemPatch } from '../workspace';
-import type {
-  AnyWorkItem,
-  ApiError,
-  DrawerState,
-  DrillLevel,
-  WorkItemKind,
-} from '../types/domain';
+import type { AnyWorkItem, ApiError, DrawerState, DrillLevel, WorkItemKind } from '../types/domain';
 
 export function AppContainer() {
   const { toasts, showToast } = useToasts();
@@ -136,7 +138,8 @@ export function AppContainer() {
   );
 
   const selectedTask = useMemo(
-    () => (modalState ? (boardTasks.find((t) => String(t.id) === modalState.taskId) ?? null) : null),
+    () =>
+      modalState ? (boardTasks.find((t) => String(t.id) === modalState.taskId) ?? null) : null,
     [modalState, boardTasks]
   );
 
@@ -333,7 +336,12 @@ export function AppContainer() {
                 onLoadLiveStatusOptions={controller.loadLiveStatusOptions}
                 onOptionQuery={(field, q) => void controller.loadFieldOptions(field, q)}
                 onStatusChange={(status) =>
-                  void controller.changeItemStatus('task', selectedTask.id, status, selectedTask.key)
+                  void controller.changeItemStatus(
+                    'task',
+                    selectedTask.id,
+                    status,
+                    selectedTask.key
+                  )
                 }
                 onSaveDetails={async (payload) => {
                   await controller.updateItem('task', selectedTask.id, payload, selectedTask.key);

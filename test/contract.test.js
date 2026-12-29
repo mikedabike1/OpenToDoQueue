@@ -47,7 +47,9 @@ function createInMemoryJiraAdapter() {
           issuetype: { name: f.issuetype?.name ?? 'Task' },
           status: { name: 'Backlog' },
           priority: { name: f.priority?.name ?? 'Medium' },
-          assignee: f.assignee ? { displayName: f.assignee.accountId === 'acc-alice' ? 'Alice' : 'Bob' } : null,
+          assignee: f.assignee
+            ? { displayName: f.assignee.accountId === 'acc-alice' ? 'Alice' : 'Bob' }
+            : null,
           labels: Array.isArray(f.labels) ? [...f.labels] : [],
           parent: f.parent?.key ? { key: f.parent.key } : undefined,
           created: new Date().toISOString(),
@@ -84,7 +86,11 @@ function createInMemoryJiraAdapter() {
         return jsonResponse({
           transitions: [
             { id: '1', name: 'To Do', to: { name: 'To Do', statusCategory: { key: 'new' } } },
-            { id: '2', name: 'In Progress', to: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } },
+            {
+              id: '2',
+              name: 'In Progress',
+              to: { name: 'In Progress', statusCategory: { key: 'indeterminate' } },
+            },
             { id: '3', name: 'Done', to: { name: 'Done', statusCategory: { key: 'done' } } },
           ],
         });
@@ -129,16 +135,24 @@ function createInMemoryGitLabAdapter() {
     }
     if (url.endsWith('/issues') && method === 'POST') {
       const iid = seq++;
-      const labels = typeof body.labels === 'string'
-        ? body.labels.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
+      const labels =
+        typeof body.labels === 'string'
+          ? body.labels
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
       const issue = {
         iid,
         title: body.title ?? '',
         description: body.description ?? '',
         state: 'opened',
         labels,
-        assignees: body.assignee_ids?.includes(1) ? [{ name: 'Alice' }] : body.assignee_ids?.includes(2) ? [{ name: 'Bob' }] : [],
+        assignees: body.assignee_ids?.includes(1)
+          ? [{ name: 'Alice' }]
+          : body.assignee_ids?.includes(2)
+            ? [{ name: 'Bob' }]
+            : [],
         milestone: body.milestone_id === 10 ? { title: 'Sprint 1' } : null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -160,7 +174,10 @@ function createInMemoryGitLabAdapter() {
         if (body.title !== undefined) issue.title = body.title;
         if (body.description !== undefined) issue.description = body.description;
         if (typeof body.labels === 'string') {
-          issue.labels = body.labels.split(',').map((s) => s.trim()).filter(Boolean);
+          issue.labels = body.labels
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
         }
         issue.updated_at = new Date().toISOString();
         return jsonResponse(issue);

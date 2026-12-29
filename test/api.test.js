@@ -14,7 +14,10 @@ describe('Project Harness REST API', () => {
 
   before(async () => {
     staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-static-'));
-    fs.writeFileSync(path.join(staticDir, 'index.html'), '<!doctype html><title>Project Harness</title>');
+    fs.writeFileSync(
+      path.join(staticDir, 'index.html'),
+      '<!doctype html><title>Project Harness</title>'
+    );
     const app = createAppServer({ dbPath: ':memory:', staticDir });
     server = app.server;
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

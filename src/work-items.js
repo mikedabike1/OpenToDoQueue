@@ -302,8 +302,7 @@ export function filterOptionsByQuery(items, query = '') {
 }
 
 export function getStaticStatusOptions(kind, query = '') {
-  const list =
-    kind === 'task' ? TASK_STATUSES : kind === 'pbi' ? PBI_STATUSES : FEATURE_STATUSES;
+  const list = kind === 'task' ? TASK_STATUSES : kind === 'pbi' ? PBI_STATUSES : FEATURE_STATUSES;
   return filterOptionsByQuery(
     list.map((value) => ({ value, label: STATUS_LABELS[value] ?? value.replaceAll('_', ' ') })),
     query

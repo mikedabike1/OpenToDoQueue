@@ -35,6 +35,8 @@ const SESSION_TABLE_DDL = `
 function openSessionStore(sessionDbPath) {
   if (!sessionDbPath) return null;
   if (sessionDbPath !== ':memory:') {
+    // sessionDbPath comes from server configuration, not untrusted HTTP input.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.mkdirSync(path.dirname(sessionDbPath), { recursive: true });
   }
   const db = new DatabaseSync(sessionDbPath);

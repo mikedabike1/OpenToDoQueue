@@ -102,7 +102,14 @@ async function handleResizeAction(req, res, agentManager, taskId, readJsonBody, 
   const body = await readJsonBody(req);
   const cols = Number(body.cols);
   const rows = Number(body.rows);
-  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 10 || rows < 5 || cols > 500 || rows > 200) {
+  if (
+    !Number.isInteger(cols) ||
+    !Number.isInteger(rows) ||
+    cols < 10 ||
+    rows < 5 ||
+    cols > 500 ||
+    rows > 200
+  ) {
     throw new ValidationError('Invalid terminal dimensions (cols: 10-500, rows: 5-200).');
   }
   const ok = agentManager.resizeSession(taskId, cols, rows);
@@ -121,9 +128,23 @@ const SESSION_ACTION_HANDLERS = {
       ctx.sendJson
     ),
   input: (ctx) =>
-    handleInputAction(ctx.req, ctx.res, ctx.agentManager, ctx.taskId, ctx.readJsonBody, ctx.sendJson),
+    handleInputAction(
+      ctx.req,
+      ctx.res,
+      ctx.agentManager,
+      ctx.taskId,
+      ctx.readJsonBody,
+      ctx.sendJson
+    ),
   resize: (ctx) =>
-    handleResizeAction(ctx.req, ctx.res, ctx.agentManager, ctx.taskId, ctx.readJsonBody, ctx.sendJson),
+    handleResizeAction(
+      ctx.req,
+      ctx.res,
+      ctx.agentManager,
+      ctx.taskId,
+      ctx.readJsonBody,
+      ctx.sendJson
+    ),
   stop: (ctx) => ctx.sendJson(ctx.res, 200, { session: ctx.agentManager.stopSession(ctx.taskId) }),
 };
 
@@ -159,7 +180,15 @@ export async function handleAgentRoute(req, res, url, adapter, agentManager, hel
   if (actionMatch && method === 'POST') {
     const taskId = decodeURIComponent(actionMatch[1]);
     const action = actionMatch[2];
-    await SESSION_ACTION_HANDLERS[action]({ req, res, adapter, agentManager, taskId, readJsonBody, sendJson });
+    await SESSION_ACTION_HANDLERS[action]({
+      req,
+      res,
+      adapter,
+      agentManager,
+      taskId,
+      readJsonBody,
+      sendJson,
+    });
     return true;
   }
 

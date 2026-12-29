@@ -124,7 +124,10 @@ function createFakeTransport({ sourceType = 'local' } = {}) {
   const transport = {
     async fetchTree(filters, options) {
       calls.push({ op: 'fetchTree', filters, options });
-      return { ...tree, source: { type: sourceType, label: sourceType, configured: true, capabilities: {} } };
+      return {
+        ...tree,
+        source: { type: sourceType, label: sourceType, configured: true, capabilities: {} },
+      };
     },
     async fetchOptions(field, query, options) {
       calls.push({ op: 'fetchOptions', field, query, options });
@@ -293,9 +296,7 @@ describe('Workspace Controller', () => {
       controller.getSnapshot().tree.features[0].pbis[0].tasks.map((t) => t.id),
       ['101', '100']
     );
-    const rankCall = fake.calls.find(
-      (c) => c.op === 'updateItem' && String(c.id) === '101'
-    );
+    const rankCall = fake.calls.find((c) => c.op === 'updateItem' && String(c.id) === '101');
     assert.equal(rankCall.payload.rank_before, '100');
     assert.equal(rankCall.payload.sort_order, 0);
 
