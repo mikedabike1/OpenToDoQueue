@@ -102,6 +102,18 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     return 'task';
   }
 
+  isInternalLabel(label) {
+    return (
+      label === this.config.featureLabel ||
+      label === this.config.pbiLabel ||
+      label === this.config.taskLabel ||
+      label.startsWith(this.config.statusPrefix) ||
+      label.startsWith(this.config.priorityPrefix) ||
+      label.startsWith(this.config.teamPrefix) ||
+      label.startsWith(this.config.parentPrefix)
+    );
+  }
+
   mapIssue(issue, kind) {
     const labels = issue.labels ?? [];
     const statusLabel = getScopedLabel(labels, this.config.statusPrefix);
@@ -114,15 +126,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     const assignee = assigneeObj ? (assigneeObj.name ?? assigneeObj.username ?? '') : '';
     const iteration = issue.iteration?.title ?? issue.milestone?.title ?? '';
 
-    const isInternalLabel = (l) =>
-      l === this.config.featureLabel ||
-      l === this.config.pbiLabel ||
-      l === this.config.taskLabel ||
-      l.startsWith(this.config.statusPrefix) ||
-      l.startsWith(this.config.priorityPrefix) ||
-      l.startsWith(this.config.teamPrefix) ||
-      l.startsWith(this.config.parentPrefix);
-    const freeformLabels = labels.filter((l) => !isInternalLabel(l));
+    const freeformLabels = labels.filter((l) => !this.isInternalLabel(l));
 
     const common = {
       id: String(issue.iid),
@@ -250,6 +254,21 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     );
   }
 
+  async searchLabelOptions(query) {
+    const searchParam = query ? `&search=${encodeURIComponent(query)}` : '';
+    const labels =
+      (await this.request(`${this.projectPath()}/labels?per_page=100${searchParam}`)) ?? [];
+    const options = (Array.isArray(labels) ? labels : [])
+      .filter((l) => l?.name && !this.isInternalLabel(l.name))
+      .map((l) => ({
+        value: l.name,
+        label: l.name,
+        id: l.id,
+        meta: l.description || undefined,
+      }));
+    return filterOptionsByQuery(options, query);
+  }
+
   /** @param {{ field?: string, query?: string, kind?: string, id?: string }} [params] */
   async searchOptions({ field, query = '', kind = '' } = {}) {
     const handlers = {
@@ -258,6 +277,7 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
       team: () => this.searchTeamOptions(query),
       status: () => getStaticStatusOptions(kind, query),
       priority: () => getPriorityOptions(query),
+      labels: () => this.searchLabelOptions(query),
     };
     const handler = handlers[field];
     if (!handler) throw unsupportedOptionsFieldError(field);
@@ -306,18 +326,10 @@ export class GitLabAdapter extends SourceOfTruthAdapter {
     }
 
     if (data.labels !== undefined) {
-      const isInternalLabel = (l) =>
-        l === this.config.featureLabel ||
-        l === this.config.pbiLabel ||
-        l === this.config.taskLabel ||
-        l.startsWith(this.config.statusPrefix) ||
-        l.startsWith(this.config.priorityPrefix) ||
-        l.startsWith(this.config.teamPrefix) ||
-        l.startsWith(this.config.parentPrefix);
-      const internalLabels = labels.filter((l) => isInternalLabel(l));
+      const internalLabels = labels.filter((l) => this.isInternalLabel(l));
       const freeform = (Array.isArray(data.labels) ? data.labels : [])
         .map((l) => String(l ?? '').trim())
-        .filter((l) => l && !isInternalLabel(l));
+        .filter((l) => l && !this.isInternalLabel(l));
       labels = [...internalLabels, ...freeform];
     }
 
