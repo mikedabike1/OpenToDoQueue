@@ -75,7 +75,7 @@ JIRA_PROJECT_KEY=PH \
 npm start
 ```
 
-3. Verify the connection by opening **http://127.0.0.1:3000** or checking `GET /api/source` (returns `"source": "jira"`).
+3. Verify the connection by opening **http://127.0.0.1:3000** or checking `GET /api/health` (returns `"source": "jira"`).
 
 - If your Jira project uses custom issue type names (defaults: `Epic`, `Story`, `Sub-task`, `Task`) or non-default custom field IDs for Sprint, Team, Story Points, or Acceptance Criteria, override them with the `JIRA_*` variables in [Configuration](#jira-adapter-source_of_truthjira).
 - Optionally set `JIRA_BOARD_ID` if auto-detection finds multiple Agile boards.
@@ -95,7 +95,7 @@ GITLAB_PROJECT_ID=group/project \
 npm start
 ```
 
-3. Verify the connection by checking `GET /api/source` (returns `"source": "gitlab"`).
+3. Verify the connection by checking `GET /api/health` (returns `"source": "gitlab"`).
 
 - Project Harness maps Features, PBIs, Tasks, status, priority, team, and parent links using scoped GitLab labels (`type::*`, `status::*`, `priority::*`, `team::*`, `parent::*`). You can customize any label or prefix via the `GITLAB_*` variables in [Configuration](#gitlab-adapter-source_of_truthgitlab).
 
