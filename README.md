@@ -55,6 +55,83 @@ npm run test:ui
 
 Open **http://127.0.0.1:3000** in your browser.
 
+## Attaching a Project Management (PM) Tool
+
+By default, Project Harness stores Features, PBIs, and Tasks in the embedded `local` SQLite database (`data/project-harness.db`). To attach an external PM tool as the active **Source of Truth**, set `SOURCE_OF_TRUTH` and the adapter's credentials before starting the server.
+
+### Jira Cloud (`SOURCE_OF_TRUTH=jira`)
+
+1. Generate a Jira Cloud API token for your Atlassian account.
+2. Export the required environment variables and start the server:
+
+```bash
+npm run build:web
+
+SOURCE_OF_TRUTH=jira \
+JIRA_BASE_URL=https://your-org.atlassian.net \
+JIRA_EMAIL=you@example.com \
+JIRA_API_TOKEN=your-api-token \
+JIRA_PROJECT_KEY=PH \
+npm start
+```
+
+3. Verify the connection by opening **http://127.0.0.1:3000** or checking `GET /api/health` (returns `"source": "jira"`).
+
+- If your Jira project uses custom issue type names (defaults: `Epic`, `Story`, `Sub-task`, `Task`) or non-default custom field IDs for Sprint, Team, Story Points, or Acceptance Criteria, override them with the `JIRA_*` variables in [Configuration](#jira-adapter-source_of_truthjira).
+- Optionally set `JIRA_BOARD_ID` if auto-detection finds multiple Agile boards.
+
+### GitLab (`SOURCE_OF_TRUTH=gitlab`)
+
+1. Create a GitLab personal or project access token with `api` scope.
+2. Export the required environment variables and start the server:
+
+```bash
+npm run build:web
+
+SOURCE_OF_TRUTH=gitlab \
+GITLAB_BASE_URL=https://gitlab.com \
+GITLAB_TOKEN=glpat-xxxxxxxxxxxx \
+GITLAB_PROJECT_ID=group/project \
+npm start
+```
+
+3. Verify the connection by checking `GET /api/health` (returns `"source": "gitlab"`).
+
+- Project Harness maps Features, PBIs, Tasks, status, priority, team, and parent links using scoped GitLab labels (`type::*`, `status::*`, `priority::*`, `team::*`, `parent::*`). You can customize any label or prefix via the `GITLAB_*` variables in [Configuration](#gitlab-adapter-source_of_truthgitlab).
+
+## Attaching a Local Coding Agent
+
+Project Harness can attach a local coding agent CLI (such as `claude`) to Tasks on the **Task Board**, running each session inside a PTY (`python3` + `src/agent/pty-bridge.py`) and streaming live terminal output to the web UI.
+
+### Prerequisites
+
+- **Python 3** (`python3` on `PATH`) for the PTY bridge.
+- A local coding agent CLI installed and authenticated on your machine (defaults to `claude`).
+
+### Configure and Start
+
+Set `AGENT_BIN`, `AGENT_WORKDIR`, and `AGENT_ARGS` (or their `CLAUDE_*` aliases) to point at your coding agent and target repository:
+
+```bash
+npm run build:web
+
+AGENT_BIN=claude \
+AGENT_WORKDIR=/path/to/your/repo \
+AGENT_ARGS="" \
+npm start
+```
+
+- `AGENT_BIN` defaults to `claude` (if omitted, `claude` must be on `PATH`).
+- `AGENT_WORKDIR` defaults to the Project Harness repository root.
+- `AGENT_ARGS` is split on whitespace and appended as extra flags when launching the agent.
+
+### Using the Agent on the Task Board
+
+1. Open the **Task Board** in the web UI.
+2. Move a Task into an agent workflow stage (**In Planning**, **Implementation**, or **Ready for Review**). Project Harness automatically starts a PTY session (or resumes an existing one with `--resume` across stages).
+3. Open the Task's terminal modal to view live output, respond to permission prompts or questions (`needs_input`), or send follow-up instructions.
+4. Moving a Task to **Done** stops the active PTY session. Session `--resume` metadata is persisted in SQLite independently of whichever PM tool (`local`, `jira`, or `gitlab`) is active.
+
 ## Configuration
 
 ### Common
