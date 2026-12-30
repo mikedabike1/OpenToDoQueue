@@ -7,7 +7,7 @@ import security from 'eslint-plugin-security';
 import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
-  { ignores: ['dist/', 'node_modules/', 'data/'] },
+  { ignores: ['dist/', 'node_modules/', 'data/', 'playwright-report/', 'test-results/'] },
   js.configs.recommended,
 
   // Backend, scripts, tests (Node.js, plain JS)
@@ -28,7 +28,7 @@ export default tseslint.config(
 
   // Developer CLI tooling and tests: file paths come from local flags or temp dirs, not untrusted input.
   {
-    files: ['scripts/**/*.js', 'test/**/*.js'],
+    files: ['scripts/**/*.js', 'test/**/*.js', 'playwright.config.js'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
 

@@ -48,6 +48,9 @@ npm run dev
 
 # Run API, adapter, contract, and controller tests
 npm test
+
+# Run headless Playwright UI smoke tests (builds dist/ automatically)
+npm run test:ui
 ```
 
 Open **http://127.0.0.1:3000** in your browser.

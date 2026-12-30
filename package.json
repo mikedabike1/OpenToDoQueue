@@ -12,6 +12,8 @@
     "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
     "seed": "node --disable-warning=ExperimentalWarning src/utilities/seed.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "test:ui": "npm run build:web && NODE_OPTIONS=--disable-warning=ExperimentalWarning playwright test",
+    "test:ui:install": "playwright install chromium",
     "crap": "node --disable-warning=ExperimentalWarning scripts/crap-analysis.js",
     "build:web": "vite build",
     "dev:web": "vite",
@@ -40,6 +42,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
