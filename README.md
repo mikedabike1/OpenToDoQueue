@@ -133,7 +133,9 @@ Validation and unmatched remote reference errors (e.g. unknown Jira assignee, sp
 
 ## Dev Deploy (`app-host`)
 
-Deploy the compiled frontend (`dist/`), zero-dependency Node.js 22 backend (`src/`), and a minimal runtime `package.json` (which binds `0.0.0.0` by default inside Docker unless `HOST` is set) to the `app-host` container on `serve-purs-alot` (`/srv/apps/node`), preserving `/srv/apps/node/data/` and `.env*` files.
+Deploy the compiled frontend (`dist/`), zero-dependency Node.js 22 backend (`src/`), `deploy-defaults.env` (defaulting `SOURCE_OF_TRUTH=github` and `GITHUB_REPO=mikedabike1/OpenToDoQueue`), and a minimal runtime `package.json` (which binds `0.0.0.0` by default inside Docker unless `HOST` is set and loads `deploy-defaults.env` before `.env`) to the `app-host` container on `serve-purs-alot` (`/srv/apps/node`), preserving `/srv/apps/node/data/` and `.env*` files.
+
+To authenticate GitHub API calls from `app-host`, set `GITHUB_TOKEN` in `/srv/apps/node/.env` (or the container environment). Values in `.env` or container environment override `deploy-defaults.env`.
 
 ### Trigger Locally
 
@@ -157,15 +159,17 @@ The `deploy-dev` job in `.github/workflows/ci.yml` runs on a `self-hosted` runne
 
 ### Environment Variables & Overrides
 
-| Variable                 | Default                     | Description                                                                        |
-| ------------------------ | --------------------------- | ---------------------------------------------------------------------------------- |
-| `DEV_DEPLOY_HOST`        | `serve-purs-alot`           | Target SSH host (e.g. `192.168.1.128`)                                             |
-| `DEV_DEPLOY_USER`        | `mikedabike`                | SSH username                                                                       |
-| `DEV_DEPLOY_SSH_KEY`     | `~/.ssh/id_ed25519`         | SSH private key path (auto-detected if present; optional CI secret also supported) |
-| `DEV_DEPLOY_SSH_PORT`    | —                           | Optional SSH port                                                                  |
-| `DEV_DEPLOY_REMOTE_PATH` | `/srv/apps/node`            | Remote host deploy path                                                            |
-| `DEV_DEPLOY_LOCAL_PATH`  | —                           | Optional local bind-mount sync path (e.g. `/home/dev/apps/node` inside `dev-box`)  |
-| `DEV_DEPLOY_CONTAINER`   | `app-host`                  | Docker container name running `supervisord`                                        |
-| `DEV_DEPLOY_SERVICE`     | `node-app`                  | `supervisord` service name to restart                                              |
-| `DEV_DEPLOY_HEALTH_URL`  | —                           | Optional direct HTTP `/api/health` URL (defaults to in-container `/api/health`)    |
-| `DEV_DEPLOY_URL`         | `http://192.168.1.128:3000` | GitHub Actions `dev` environment URL (CI variable)                                 |
+| Variable                     | Default                     | Description                                                                          |
+| ---------------------------- | --------------------------- | ------------------------------------------------------------------------------------ |
+| `DEV_DEPLOY_HOST`            | `serve-purs-alot`           | Target SSH host (e.g. `192.168.1.128`)                                               |
+| `DEV_DEPLOY_USER`            | `mikedabike`                | SSH username                                                                         |
+| `DEV_DEPLOY_SSH_KEY`         | `~/.ssh/id_ed25519`         | SSH private key path (auto-detected if present; optional CI secret also supported)   |
+| `DEV_DEPLOY_SSH_PORT`        | —                           | Optional SSH port                                                                    |
+| `DEV_DEPLOY_REMOTE_PATH`     | `/srv/apps/node`            | Remote host deploy path                                                              |
+| `DEV_DEPLOY_LOCAL_PATH`      | —                           | Optional local bind-mount sync path (e.g. `/home/dev/apps/node` inside `dev-box`)    |
+| `DEV_DEPLOY_CONTAINER`       | `app-host`                  | Docker container name running `supervisord`                                          |
+| `DEV_DEPLOY_SERVICE`         | `node-app`                  | `supervisord` service name to restart                                                |
+| `DEV_DEPLOY_HEALTH_URL`      | —                           | Optional direct HTTP `/api/health` URL (defaults to in-container `/api/health`)      |
+| `DEV_DEPLOY_SOURCE_OF_TRUTH` | `github`                    | Default `SOURCE_OF_TRUTH` written to `deploy-defaults.env`                           |
+| `DEV_DEPLOY_GITHUB_REPO`     | `mikedabike1/OpenToDoQueue` | Default `GITHUB_REPO` written to `deploy-defaults.env` (CI uses `github.repository`) |
+| `DEV_DEPLOY_URL`             | `http://192.168.1.128:3000` | GitHub Actions `dev` environment URL (CI variable)                                   |

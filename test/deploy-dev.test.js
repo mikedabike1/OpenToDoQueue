@@ -6,6 +6,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   buildDeployCommands,
+  createDeployDefaultsEnv,
   createRuntimePackageJson,
   deployDev,
   resolveDeployConfig,
@@ -59,6 +60,8 @@ describe('deploy-dev configuration and validation', () => {
     assert.equal(config.localPath, '');
     assert.equal(config.container, 'app-host');
     assert.equal(config.service, 'node-app');
+    assert.equal(config.sourceOfTruth, 'github');
+    assert.equal(config.githubRepo, 'mikedabike1/OpenToDoQueue');
     assert.equal(config.restart, true);
     assert.equal(config.healthCheck, true);
   });
@@ -81,6 +84,8 @@ describe('deploy-dev configuration and validation', () => {
     assert.equal(config.remotePath, '/srv/apps/node');
     assert.equal(config.container, 'app-host');
     assert.equal(config.service, 'node-app');
+    assert.equal(config.sourceOfTruth, 'github');
+    assert.equal(config.githubRepo, 'mikedabike1/OpenToDoQueue');
     assert.equal(config.sshKey, '');
   });
 
@@ -97,6 +102,10 @@ describe('deploy-dev configuration and validation', () => {
         '--dry-run',
         '--health-url',
         'http://192.168.1.128:3000/api/health',
+        '--source-of-truth',
+        'LOCAL',
+        '--github-repo',
+        'example-org/example-repo',
       ],
       {
         env: {
@@ -104,6 +113,8 @@ describe('deploy-dev configuration and validation', () => {
           DEV_DEPLOY_SSH_KEY: customKey,
           DEV_DEPLOY_CONTAINER: 'custom-host',
           DEV_DEPLOY_SERVICE: 'custom-node',
+          DEV_DEPLOY_SOURCE_OF_TRUTH: 'jira',
+          DEV_DEPLOY_GITHUB_REPO: 'ignored/repo',
         },
         existsSync: (target) => target === customKey,
       }
@@ -119,6 +130,8 @@ describe('deploy-dev configuration and validation', () => {
     assert.equal(config.skipBuild, true);
     assert.equal(config.dryRun, true);
     assert.equal(config.healthUrl, 'http://192.168.1.128:3000/api/health');
+    assert.equal(config.sourceOfTruth, 'local');
+    assert.equal(config.githubRepo, 'example-org/example-repo');
 
     const tildeConfig = resolveDeployConfig(['--local-path', '~/apps/node'], {
       env: {},
@@ -154,6 +167,14 @@ describe('deploy-dev configuration and validation', () => {
       /Invalid healthUrl protocol/
     );
     assert.throws(
+      () => resolveDeployConfig(['--source-of-truth', 'github;id'], { env: {} }),
+      /Invalid sourceOfTruth/
+    );
+    assert.throws(
+      () => resolveDeployConfig(['--github-repo', 'not-a-slug'], { env: {} }),
+      /Invalid githubRepo/
+    );
+    assert.throws(
       () =>
         resolveDeployConfig(['--ssh-key', '/nonexistent/key'], {
           env: {},
@@ -183,7 +204,17 @@ describe('deploy-dev bundle staging and command construction', () => {
       assert.equal(runtimePkg.dependencies, undefined);
       assert.equal(runtimePkg.devDependencies, undefined);
       assert.match(runtimePkg.scripts.start, /HOST=\$\{HOST:-0\.0\.0\.0\}/);
+      assert.match(
+        runtimePkg.scripts.start,
+        /--env-file-if-exists=deploy-defaults\.env --env-file-if-exists=\.env/
+      );
       assert.match(runtimePkg.scripts.start, /src\/server\.js/);
+
+      const defaultsEnv = fs.readFileSync(path.join(stageDir, 'deploy-defaults.env'), 'utf8');
+      assert.match(defaultsEnv, /^SOURCE_OF_TRUTH=github$/m);
+      assert.match(defaultsEnv, /^GITHUB_REPO=mikedabike1\/OpenToDoQueue$/m);
+      assert.doesNotMatch(defaultsEnv, /GITHUB_TOKEN=/);
+      assert.equal(createDeployDefaultsEnv(), defaultsEnv);
     } finally {
       if (stageDir) fs.rmSync(stageDir, { recursive: true, force: true });
       fs.rmSync(repoDir, { recursive: true, force: true });
@@ -447,6 +478,9 @@ describe('deployDev execution and health checks', () => {
       assert.equal(fs.existsSync(path.join(targetDir, 'dist', 'index.html')), true);
       assert.equal(fs.existsSync(path.join(targetDir, 'src', 'server.js')), true);
       assert.equal(fs.existsSync(path.join(targetDir, 'package.json')), true);
+      const syncedDefaults = fs.readFileSync(path.join(targetDir, 'deploy-defaults.env'), 'utf8');
+      assert.match(syncedDefaults, /^SOURCE_OF_TRUTH=github$/m);
+      assert.match(syncedDefaults, /^GITHUB_REPO=mikedabike1\/OpenToDoQueue$/m);
     } finally {
       fs.rmSync(repoDir, { recursive: true, force: true });
       fs.rmSync(targetDir, { recursive: true, force: true });
