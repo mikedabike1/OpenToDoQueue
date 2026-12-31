@@ -110,6 +110,8 @@ jobs:
           DEV_DEPLOY_CONTAINER: ${{ vars.DEV_DEPLOY_CONTAINER }}
           DEV_DEPLOY_SERVICE: ${{ vars.DEV_DEPLOY_SERVICE }}
           DEV_DEPLOY_HEALTH_URL: ${{ vars.DEV_DEPLOY_HEALTH_URL }}
+          DEV_DEPLOY_SOURCE_OF_TRUTH: ${{ vars.DEV_DEPLOY_SOURCE_OF_TRUTH }}
+          DEV_DEPLOY_GITHUB_REPO: ${{ vars.DEV_DEPLOY_GITHUB_REPO || github.repository }}
         run: npm run deploy:dev -- --skip-build
       - name: Clean up temporary SSH key
         if: always()
