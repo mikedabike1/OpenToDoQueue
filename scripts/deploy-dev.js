@@ -18,22 +18,31 @@ export const DEFAULT_DEPLOY_CONFIG = Object.freeze({
   service: 'node-app',
   defaultKeyRelativePath: path.join('.ssh', 'id_ed25519'),
   endpointPort: 3000,
+  logTailLines: 50,
+});
+
+export const HEALTH_CHECK_DEFAULTS = Object.freeze({
+  maxAttempts: 10,
+  delayMs: 1000,
+  timeoutMs: 3000,
 });
 
 const SAFE_IDENTIFIER_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 const SAFE_HOST_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
-const SAFE_USER_RE = /^[a-zA-Z0-9._-]+$/;
+const SAFE_USER_RE = /^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/;
 const SAFE_PATH_RE = /^[a-zA-Z0-9/_.-]+$/;
 const SAFE_PORT_RE = /^[0-9]{1,5}$/;
 
 export const REMOTE_HEALTH_CHECK_SCRIPT = `
-const port = process.env.PORT || '3000';
+const port = process.env.PORT || '${DEFAULT_DEPLOY_CONFIG.endpointPort}';
 const url = \`http://127.0.0.1:\${port}/api/health\`;
-const maxAttempts = 10;
+const maxAttempts = ${HEALTH_CHECK_DEFAULTS.maxAttempts};
+const delayMs = ${HEALTH_CHECK_DEFAULTS.delayMs};
+const timeoutMs = ${HEALTH_CHECK_DEFAULTS.timeoutMs};
 
 for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (res.ok) {
       const body = await res.json();
       if (body && body.status === 'ok') {
@@ -45,7 +54,7 @@ for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     // Wait for service startup before retrying.
   }
   if (attempt < maxAttempts) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 }
 
@@ -85,13 +94,22 @@ function assertSafeValue(value, pattern, label) {
 }
 
 /**
- * @param {string} keyPath
+ * @param {string | undefined} raw
+ * @param {string} fallback
+ */
+function envOrDefault(raw, fallback) {
+  const trimmed = (raw ?? '').trim();
+  return trimmed || fallback;
+}
+
+/**
+ * @param {string} targetPath
  * @param {string} homeDir
  */
-function expandHome(keyPath, homeDir) {
-  if (keyPath === '~') return homeDir;
-  if (keyPath.startsWith('~/')) return path.join(homeDir, keyPath.slice(2));
-  return keyPath;
+function expandHome(targetPath, homeDir) {
+  if (targetPath === '~') return homeDir;
+  if (targetPath.startsWith('~/')) return path.join(homeDir, targetPath.slice(2));
+  return targetPath;
 }
 
 /**
@@ -123,19 +141,20 @@ export function resolveDeployConfig(argv = [], options = {}) {
   const exists = options.existsSync ?? fs.existsSync;
 
   const envKey = (env.DEV_DEPLOY_SSH_KEY ?? '').trim();
+  const envLocalPath = (env.DEV_DEPLOY_LOCAL_PATH ?? '').trim();
 
   /** @type {DeployConfig} */
   const config = {
     rootDir,
-    host: (env.DEV_DEPLOY_HOST ?? DEFAULT_DEPLOY_CONFIG.host).trim(),
-    user: (env.DEV_DEPLOY_USER ?? DEFAULT_DEPLOY_CONFIG.user).trim(),
+    host: envOrDefault(env.DEV_DEPLOY_HOST, DEFAULT_DEPLOY_CONFIG.host),
+    user: envOrDefault(env.DEV_DEPLOY_USER, DEFAULT_DEPLOY_CONFIG.user),
     sshKey: envKey ? expandHome(envKey, homeDir) : '',
     sshKeyExplicit: Boolean(envKey),
     sshPort: (env.DEV_DEPLOY_SSH_PORT ?? '').trim(),
-    remotePath: (env.DEV_DEPLOY_REMOTE_PATH ?? DEFAULT_DEPLOY_CONFIG.remotePath).trim(),
-    localPath: (env.DEV_DEPLOY_LOCAL_PATH ?? '').trim(),
-    container: (env.DEV_DEPLOY_CONTAINER ?? DEFAULT_DEPLOY_CONFIG.container).trim(),
-    service: (env.DEV_DEPLOY_SERVICE ?? DEFAULT_DEPLOY_CONFIG.service).trim(),
+    remotePath: envOrDefault(env.DEV_DEPLOY_REMOTE_PATH, DEFAULT_DEPLOY_CONFIG.remotePath),
+    localPath: envLocalPath ? expandHome(envLocalPath, homeDir) : '',
+    container: envOrDefault(env.DEV_DEPLOY_CONTAINER, DEFAULT_DEPLOY_CONFIG.container),
+    service: envOrDefault(env.DEV_DEPLOY_SERVICE, DEFAULT_DEPLOY_CONFIG.service),
     healthUrl: (env.DEV_DEPLOY_HEALTH_URL ?? '').trim(),
     dryRun: false,
     skipBuild: false,
@@ -187,7 +206,7 @@ export function resolveDeployConfig(argv = [], options = {}) {
       config.remotePath = requireValue(i, '--remote-path').trim();
       i += 1;
     } else if (arg === '--local-path') {
-      config.localPath = requireValue(i, '--local-path').trim();
+      config.localPath = expandHome(requireValue(i, '--local-path').trim(), homeDir);
       i += 1;
     } else if (arg === '--container') {
       config.container = requireValue(i, '--container').trim();
@@ -224,9 +243,7 @@ export function resolveDeployConfig(argv = [], options = {}) {
   }
 
   assertSafeValue(config.host, SAFE_HOST_RE, 'host');
-  if (config.user) {
-    assertSafeValue(config.user, SAFE_USER_RE, 'user');
-  }
+  assertSafeValue(config.user, SAFE_USER_RE, 'user');
   assertSafeValue(config.remotePath, SAFE_PATH_RE, 'remotePath');
   assertSafeValue(config.container, SAFE_IDENTIFIER_RE, 'container');
   assertSafeValue(config.service, SAFE_IDENTIFIER_RE, 'service');
@@ -303,6 +320,8 @@ export function stageDeployBundle(rootDir, stageDir) {
 
   const targetDir = stageDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-dev-deploy-'));
   fs.mkdirSync(targetDir, { recursive: true });
+  // mkdtempSync creates 0700; set 0755 so `rsync -a` does not narrow target dir permissions.
+  fs.chmodSync(targetDir, 0o755);
 
   fs.cpSync(distDir, path.join(targetDir, 'dist'), { recursive: true });
   fs.cpSync(srcDir, path.join(targetDir, 'src'), { recursive: true });
@@ -325,7 +344,7 @@ export function stageDeployBundle(rootDir, stageDir) {
 export function buildSshBaseArgs(config) {
   const args = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new'];
   if (config.sshKey) {
-    args.push('-i', config.sshKey);
+    args.push('-o', 'IdentitiesOnly=yes', '-i', config.sshKey);
   }
   if (config.sshPort) {
     args.push('-p', config.sshPort);
@@ -337,7 +356,7 @@ export function buildSshBaseArgs(config) {
  * @param {DeployConfig} config
  */
 export function formatSshTarget(config) {
-  return config.user ? `${config.user}@${config.host}` : config.host;
+  return `${config.user}@${config.host}`;
 }
 
 /**
@@ -358,6 +377,24 @@ export function buildDeployCommands(config, stageDir) {
   const commonExcludes = ['--exclude=/data/', '--exclude=/.env', '--exclude=/.env.*'];
   const sshBaseArgs = buildSshBaseArgs(config);
   const sshTarget = formatSshTarget(config);
+
+  /**
+   * @param {string[]} remoteArgs
+   * @param {string} [stdin]
+   * @returns {CommandSpec}
+   */
+  const sshCommand = (remoteArgs, stdin) => ({
+    cmd: 'ssh',
+    args: [...sshBaseArgs, sshTarget, ...remoteArgs],
+    ...(stdin ? { stdin } : {}),
+  });
+
+  /**
+   * @param {string[]} dockerExecArgs
+   * @param {string} [stdin]
+   */
+  const dockerExec = (dockerExecArgs, stdin) =>
+    sshCommand(['docker', 'exec', ...dockerExecArgs], stdin);
 
   /** @type {CommandSpec} */
   let sync;
@@ -384,53 +421,21 @@ export function buildDeployCommands(config, stageDir) {
     };
   }
 
-  /** @type {CommandSpec} */
-  const restart = {
-    cmd: 'ssh',
-    args: [
-      ...sshBaseArgs,
-      sshTarget,
-      'docker',
-      'exec',
-      config.container,
-      'supervisorctl',
-      'restart',
-      config.service,
-    ],
-  };
+  const restart = dockerExec([config.container, 'supervisorctl', 'restart', config.service]);
+  const status = dockerExec([config.container, 'supervisorctl', 'status', config.service]);
+  const logs = sshCommand([
+    'docker',
+    'logs',
+    '--tail',
+    String(DEFAULT_DEPLOY_CONFIG.logTailLines),
+    config.container,
+  ]);
+  const remoteHealthCheck = dockerExec(
+    ['-i', config.container, 'node', '--input-type=module'],
+    REMOTE_HEALTH_CHECK_SCRIPT
+  );
 
-  /** @type {CommandSpec} */
-  const status = {
-    cmd: 'ssh',
-    args: [
-      ...sshBaseArgs,
-      sshTarget,
-      'docker',
-      'exec',
-      config.container,
-      'supervisorctl',
-      'status',
-      config.service,
-    ],
-  };
-
-  /** @type {CommandSpec} */
-  const remoteHealthCheck = {
-    cmd: 'ssh',
-    args: [
-      ...sshBaseArgs,
-      sshTarget,
-      'docker',
-      'exec',
-      '-i',
-      config.container,
-      'node',
-      '--input-type=module',
-    ],
-    stdin: REMOTE_HEALTH_CHECK_SCRIPT,
-  };
-
-  return { sync, restart, status, remoteHealthCheck };
+  return { sync, restart, status, logs, remoteHealthCheck };
 }
 
 /**
@@ -445,17 +450,18 @@ export function formatCommandForDisplay(spec) {
 
 /**
  * @param {string} url
- * @param {{ fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void>, maxAttempts?: number, delayMs?: number }} [options]
+ * @param {{ fetchImpl?: typeof fetch, sleep?: (ms: number) => Promise<void>, maxAttempts?: number, delayMs?: number, timeoutMs?: number }} [options]
  */
 export async function verifyHttpHealth(url, options = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const maxAttempts = options.maxAttempts ?? 10;
-  const delayMs = options.delayMs ?? 1000;
+  const maxAttempts = options.maxAttempts ?? HEALTH_CHECK_DEFAULTS.maxAttempts;
+  const delayMs = options.delayMs ?? HEALTH_CHECK_DEFAULTS.delayMs;
+  const timeoutMs = options.timeoutMs ?? HEALTH_CHECK_DEFAULTS.timeoutMs;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      const res = await fetchImpl(url, { signal: AbortSignal.timeout(3000) });
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
       if (res.ok) {
         const body = await res.json();
         if (body && body.status === 'ok') {
@@ -538,46 +544,88 @@ export async function deployDev(config, deps = {}) {
   const stageDir = stageDeployBundle(config.rootDir);
   try {
     const commands = buildDeployCommands(config, stageDir);
+    const destination = config.localPath
+      ? config.localPath
+      : `${formatSshTarget(config)}:${config.remotePath}`;
+
+    /** @type {Array<{ dryRunLabel: string, dumpLogsOnFailure: boolean, run: () => Promise<void> | void }>} */
+    const steps = [
+      {
+        dryRunLabel: `Sync: ${formatCommandForDisplay(commands.sync)}`,
+        dumpLogsOnFailure: false,
+        run: () => {
+          log(`Syncing bundle to ${destination}...`);
+          runCommand(commands.sync, config.rootDir);
+        },
+      },
+    ];
+
+    if (config.restart) {
+      steps.push(
+        {
+          dryRunLabel: `Restart: ${formatCommandForDisplay(commands.restart)}`,
+          dumpLogsOnFailure: true,
+          run: () => {
+            log(`Restarting ${config.service} in ${config.container}...`);
+            runCommand(commands.restart, config.rootDir);
+          },
+        },
+        {
+          dryRunLabel: `Status: ${formatCommandForDisplay(commands.status)}`,
+          dumpLogsOnFailure: true,
+          run: () => {
+            runCommand(commands.status, config.rootDir);
+          },
+        }
+      );
+
+      if (config.healthCheck) {
+        if (config.healthUrl) {
+          steps.push({
+            dryRunLabel: `Health check: GET ${config.healthUrl}`,
+            dumpLogsOnFailure: true,
+            run: async () => {
+              log(`Verifying health at ${config.healthUrl}...`);
+              const body = await verifyHealth(config.healthUrl);
+              log(`Health check passed (${config.healthUrl}): ${JSON.stringify(body)}`);
+            },
+          });
+        } else {
+          steps.push({
+            dryRunLabel: `Health check: ${formatCommandForDisplay(commands.remoteHealthCheck)} (via stdin)`,
+            dumpLogsOnFailure: true,
+            run: () => {
+              log(`Verifying /api/health inside ${config.container}...`);
+              runCommand(commands.remoteHealthCheck, config.rootDir);
+            },
+          });
+        }
+      }
+    }
 
     if (config.dryRun) {
       log(`[dry-run] Staged deploy bundle in ${stageDir}`);
-      log(`[dry-run] Sync: ${formatCommandForDisplay(commands.sync)}`);
-      if (config.restart) {
-        log(`[dry-run] Restart: ${formatCommandForDisplay(commands.restart)}`);
-        log(`[dry-run] Status: ${formatCommandForDisplay(commands.status)}`);
-        if (config.healthCheck) {
-          if (config.healthUrl) {
-            log(`[dry-run] Health check: GET ${config.healthUrl}`);
-          } else {
-            log(
-              `[dry-run] Health check: ${formatCommandForDisplay(commands.remoteHealthCheck)} (via stdin)`
-            );
-          }
-        }
+      for (const step of steps) {
+        log(`[dry-run] ${step.dryRunLabel}`);
       }
       return { dryRun: true, commands };
     }
 
-    const destination = config.localPath
-      ? config.localPath
-      : `${formatSshTarget(config)}:${config.remotePath}`;
-    log(`Syncing bundle to ${destination}...`);
-    runCommand(commands.sync, config.rootDir);
-
-    if (config.restart) {
-      log(`Restarting ${config.service} in ${config.container}...`);
-      runCommand(commands.restart, config.rootDir);
-      runCommand(commands.status, config.rootDir);
-
-      if (config.healthCheck) {
-        if (config.healthUrl) {
-          log(`Verifying health at ${config.healthUrl}...`);
-          const body = await verifyHealth(config.healthUrl);
-          log(`Health check passed (${config.healthUrl}): ${JSON.stringify(body)}`);
-        } else {
-          log(`Verifying /api/health inside ${config.container}...`);
-          runCommand(commands.remoteHealthCheck, config.rootDir);
+    for (const step of steps) {
+      try {
+        await step.run();
+      } catch (err) {
+        if (step.dumpLogsOnFailure) {
+          log(
+            `Fetching last ${DEFAULT_DEPLOY_CONFIG.logTailLines} lines of ${config.container} logs...`
+          );
+          try {
+            runCommand(commands.logs, config.rootDir);
+          } catch {
+            // Preserve the primary deployment failure if fetching logs also fails.
+          }
         }
+        throw err;
       }
     }
 

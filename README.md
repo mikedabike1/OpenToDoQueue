@@ -143,7 +143,7 @@ The `deploy-dev` job in `.github/workflows/ci.yml` runs on a `self-hosted` runne
 | Variable                 | Default                     | Description                                                                        |
 | ------------------------ | --------------------------- | ---------------------------------------------------------------------------------- |
 | `DEV_DEPLOY_HOST`        | `serve-purs-alot`           | Target SSH host (e.g. `192.168.1.128`)                                             |
-| `DEV_DEPLOY_USER`        | `mikedabike`                | SSH username (set empty to rely on `~/.ssh/config`)                                |
+| `DEV_DEPLOY_USER`        | `mikedabike`                | SSH username                                                                       |
 | `DEV_DEPLOY_SSH_KEY`     | `~/.ssh/id_ed25519`         | SSH private key path (auto-detected if present; optional CI secret also supported) |
 | `DEV_DEPLOY_SSH_PORT`    | —                           | Optional SSH port                                                                  |
 | `DEV_DEPLOY_REMOTE_PATH` | `/srv/apps/node`            | Remote host deploy path                                                            |

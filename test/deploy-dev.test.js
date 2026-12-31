@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,17 +63,28 @@ describe('deploy-dev configuration and validation', () => {
     assert.equal(config.healthCheck, true);
   });
 
-  it('omits -i sshKey when default ~/.ssh/id_ed25519 does not exist', () => {
+  it('falls back to defaults when CI passes empty env vars and omits -i when default key is absent', () => {
     const config = resolveDeployConfig([], {
-      env: {},
+      env: {
+        DEV_DEPLOY_HOST: '',
+        DEV_DEPLOY_USER: '  ',
+        DEV_DEPLOY_REMOTE_PATH: '',
+        DEV_DEPLOY_CONTAINER: '',
+        DEV_DEPLOY_SERVICE: '',
+      },
       homeDir: '/home/runner',
       existsSync: () => false,
     });
 
+    assert.equal(config.host, 'serve-purs-alot');
+    assert.equal(config.user, 'mikedabike');
+    assert.equal(config.remotePath, '/srv/apps/node');
+    assert.equal(config.container, 'app-host');
+    assert.equal(config.service, 'node-app');
     assert.equal(config.sshKey, '');
   });
 
-  it('supports env overrides, CLI overrides, and --dev-box mode', () => {
+  it('supports env overrides, CLI overrides, tilde expansion, and --dev-box mode', () => {
     const customKey = '/tmp/ci_deploy_key';
     const config = resolveDeployConfig(
       [
@@ -107,12 +119,23 @@ describe('deploy-dev configuration and validation', () => {
     assert.equal(config.skipBuild, true);
     assert.equal(config.dryRun, true);
     assert.equal(config.healthUrl, 'http://192.168.1.128:3000/api/health');
+
+    const tildeConfig = resolveDeployConfig(['--local-path', '~/apps/node'], {
+      env: {},
+      homeDir: '/home/dev',
+      existsSync: () => false,
+    });
+    assert.equal(tildeConfig.localPath, '/home/dev/apps/node');
   });
 
-  it('rejects unsafe values, missing explicit keys, invalid ports, and unknown flags', () => {
+  it('rejects unsafe values, leading-dash users, missing explicit keys, invalid ports, and unknown flags', () => {
     assert.throws(
       () => resolveDeployConfig(['--host', 'serve-purs-alot; rm -rf /'], { env: {} }),
       /Invalid host/
+    );
+    assert.throws(
+      () => resolveDeployConfig(['--user', '-oProxyCommand'], { env: {} }),
+      /Invalid user/
     );
     assert.throws(
       () => resolveDeployConfig(['--container', 'app-host && id'], { env: {} }),
@@ -143,11 +166,12 @@ describe('deploy-dev configuration and validation', () => {
 });
 
 describe('deploy-dev bundle staging and command construction', () => {
-  it('stages dist/, src/, and a minimal runtime package.json with 0.0.0.0 default HOST', () => {
+  it('stages dist/, src/, and a minimal runtime package.json with 0755 root mode and 0.0.0.0 HOST', () => {
     const repoDir = createFixtureRepo();
     let stageDir = '';
     try {
       stageDir = stageDeployBundle(repoDir);
+      assert.equal(fs.statSync(stageDir).mode & 0o777, 0o755);
       assert.ok(fs.existsSync(path.join(stageDir, 'dist', 'index.html')));
       assert.ok(fs.existsSync(path.join(stageDir, 'dist', 'assets', 'app.js')));
       assert.ok(fs.existsSync(path.join(stageDir, 'src', 'server.js')));
@@ -183,7 +207,7 @@ describe('deploy-dev bundle staging and command construction', () => {
     assert.equal(pkg.private, true);
   });
 
-  it('builds SSH rsync, restart, status, and remote health commands', () => {
+  it('builds SSH rsync, restart, status, logs, and remote health commands with IdentitiesOnly=yes', () => {
     const config = resolveDeployConfig([], {
       env: {},
       homeDir: '/home/mikedabike',
@@ -200,7 +224,7 @@ describe('deploy-dev bundle staging and command construction', () => {
       '--exclude=/.env',
       '--exclude=/.env.*',
       '-e',
-      'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i /home/mikedabike/.ssh/id_ed25519',
+      'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i /home/mikedabike/.ssh/id_ed25519',
       '/tmp/stage-dir/',
       'mikedabike@serve-purs-alot:/srv/apps/node/',
     ]);
@@ -211,6 +235,8 @@ describe('deploy-dev bundle staging and command construction', () => {
       'BatchMode=yes',
       '-o',
       'StrictHostKeyChecking=accept-new',
+      '-o',
+      'IdentitiesOnly=yes',
       '-i',
       '/home/mikedabike/.ssh/id_ed25519',
       'mikedabike@serve-purs-alot',
@@ -224,6 +250,7 @@ describe('deploy-dev bundle staging and command construction', () => {
 
     assert.equal(commands.status.args.at(-2), 'status');
     assert.equal(commands.status.args.at(-1), 'node-app');
+    assert.deepEqual(commands.logs.args.slice(-5), ['docker', 'logs', '--tail', '50', 'app-host']);
     assert.ok(commands.remoteHealthCheck.stdin?.includes('/api/health'));
   });
 
@@ -286,6 +313,43 @@ describe('deployDev execution and health checks', () => {
     }
   });
 
+  it('fetches docker logs on post-restart failure while preserving the original error', async () => {
+    const repoDir = createFixtureRepo();
+    const executed = [];
+
+    try {
+      const config = resolveDeployConfig(['--skip-build'], {
+        env: {},
+        rootDir: repoDir,
+        existsSync: () => false,
+      });
+
+      await assert.rejects(
+        () =>
+          deployDev(config, {
+            runCommand: (spec) => {
+              executed.push(spec);
+              if (spec.stdin) {
+                throw new Error('health check failed');
+              }
+            },
+            log: () => {},
+          }),
+        /health check failed/
+      );
+
+      assert.deepEqual(executed.at(-1)?.args.slice(-5), [
+        'docker',
+        'logs',
+        '--tail',
+        '50',
+        'app-host',
+      ]);
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
   it('supports --dry-run and --skip-build without running rsync or ssh', async () => {
     const repoDir = createFixtureRepo();
     const executed = [];
@@ -343,10 +407,11 @@ describe('deployDev execution and health checks', () => {
     }
   });
 
-  it('preserves destination data/ and .env while deleting stale deployed files via real rsync', async () => {
+  it('preserves destination data/, .env, and 0755 permissions while deleting stale files via real rsync', async () => {
     const repoDir = createFixtureRepo();
     const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-deploy-target-'));
     try {
+      fs.chmodSync(targetDir, 0o755);
       fs.mkdirSync(path.join(targetDir, 'data'), { recursive: true });
       fs.writeFileSync(path.join(targetDir, 'data', 'project-harness.db'), 'sqlite-bytes');
       fs.writeFileSync(path.join(targetDir, '.env'), 'SOURCE_OF_TRUTH=local\n');
@@ -361,8 +426,15 @@ describe('deployDev execution and health checks', () => {
         }
       );
 
-      await deployDev(config, { log: () => {} });
+      await deployDev(config, {
+        log: () => {},
+        runCommand: (spec, cwd) => {
+          const res = spawnSync(spec.cmd, spec.args, { cwd, stdio: 'pipe' });
+          assert.equal(res.status, 0, res.stderr?.toString());
+        },
+      });
 
+      assert.equal(fs.statSync(targetDir).mode & 0o777, 0o755);
       assert.equal(
         fs.readFileSync(path.join(targetDir, 'data', 'project-harness.db'), 'utf8'),
         'sqlite-bytes'
