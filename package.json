@@ -17,6 +17,7 @@
     "crap": "node --disable-warning=ExperimentalWarning scripts/crap-analysis.js",
     "build:web": "vite build",
     "dev:web": "vite",
+    "deploy:dev": "node --disable-warning=ExperimentalWarning scripts/deploy-dev.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.backend.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

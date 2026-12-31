@@ -11,6 +11,11 @@ on:
         required: false
         default: true
         type: boolean
+      deploy_dev:
+        description: 'Deploy to dev (app-host)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -18,6 +23,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.deploy_dev) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -31,6 +38,15 @@ jobs:
       - run: npm test
       - run: npm run build:web
       - run: npm run audit:deps
+      - uses: actions/upload-artifact@v4
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          (github.event_name == 'workflow_dispatch' && inputs.deploy_dev)
+        with:
+          name: web-dist
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
 
   ui-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.run_ui_smoke
@@ -52,3 +68,49 @@ jobs:
             playwright-report/
             test-results/
           if-no-files-found: ignore
+
+  deploy-dev:
+    needs: [check]
+    if: needs.check.outputs.should_deploy == 'true'
+    runs-on: self-hosted
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    environment:
+      name: dev
+      url: ${{ vars.DEV_DEPLOY_URL || 'http://192.168.1.128:3000' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+      - name: Configure optional SSH key from secret
+        env:
+          DEV_DEPLOY_SSH_KEY_CONTENT: ${{ secrets.DEV_DEPLOY_SSH_KEY }}
+        run: |
+          if [ -n "$DEV_DEPLOY_SSH_KEY_CONTENT" ]; then
+            key_path="$RUNNER_TEMP/dev-deploy-ssh-key"
+            rm -f "$key_path"
+            umask 077
+            printf '%s\n' "$DEV_DEPLOY_SSH_KEY_CONTENT" | tr -d '\r' > "$key_path"
+            chmod 600 "$key_path"
+            echo "DEV_DEPLOY_SSH_KEY=$key_path" >> "$GITHUB_ENV"
+          fi
+      - name: Deploy to dev (app-host)
+        env:
+          DEV_DEPLOY_HOST: ${{ vars.DEV_DEPLOY_HOST }}
+          DEV_DEPLOY_USER: ${{ vars.DEV_DEPLOY_USER }}
+          DEV_DEPLOY_SSH_PORT: ${{ vars.DEV_DEPLOY_SSH_PORT }}
+          DEV_DEPLOY_REMOTE_PATH: ${{ vars.DEV_DEPLOY_REMOTE_PATH }}
+          DEV_DEPLOY_LOCAL_PATH: ${{ vars.DEV_DEPLOY_LOCAL_PATH }}
+          DEV_DEPLOY_CONTAINER: ${{ vars.DEV_DEPLOY_CONTAINER }}
+          DEV_DEPLOY_SERVICE: ${{ vars.DEV_DEPLOY_SERVICE }}
+          DEV_DEPLOY_HEALTH_URL: ${{ vars.DEV_DEPLOY_HEALTH_URL }}
+        run: npm run deploy:dev -- --skip-build
+      - name: Clean up temporary SSH key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dev-deploy-ssh-key"
