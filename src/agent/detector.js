@@ -40,6 +40,15 @@ const NEEDS_INPUT_PATTERNS = [
   },
   { pattern: /\[(?:y\/n|Y\/n|y\/N)\]/, reason: 'Waiting for yes/no confirmation.' },
   { pattern: /\((?:y\/n|Y\/n|y\/N)\)/, reason: 'Waiting for yes/no confirmation.' },
+  {
+    pattern: /\bAllow (?:once|always|for this session)\b/i,
+    reason: 'Waiting for permission selection.',
+  },
+  {
+    pattern: /\b(?:Esc to cancel|Enter to select|Press Enter to continue)\b/i,
+    reason: 'Waiting for user selection or confirmation.',
+  },
+  { pattern: /\bDo you trust\b/i, reason: 'Waiting for trust confirmation.' },
 ];
 
 const MISSING_SESSION_REGEX = /No conversation found with session ID/i;

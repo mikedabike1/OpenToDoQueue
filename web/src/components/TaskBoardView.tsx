@@ -14,12 +14,12 @@ function cardHighlightClass(
   task: TaskWithContext,
   session: AgentSessionSummary | undefined
 ): string {
-  if (!session || !isAgentStageStatus(task.status)) return '';
+  if (!session) return '';
+  if (session.state === 'needs_input') return ' session-needs-input';
+  if (!isAgentStageStatus(task.status)) return '';
   switch (session.state) {
     case 'completed':
       return ' session-completed';
-    case 'needs_input':
-      return ' session-needs-input';
     case 'error':
       return ' session-error';
     case 'running':
@@ -146,15 +146,16 @@ export function TaskBoardView({
                     <div className="board-card-top">
                       <span className="key-badge key-task">{task.key}</span>
                       <div className="board-card-top-right">
-                        {isAgentStageStatus(task.status) && session && (
-                          <span
-                            className={`session-pill session-pill-${session.state}`}
-                            title={session.reason || sessionStatusLabel(session)}
-                          >
-                            <span className="session-dot" aria-hidden="true" />
-                            {sessionStatusLabel(session)}
-                          </span>
-                        )}
+                        {(isAgentStageStatus(task.status) || session?.state === 'needs_input') &&
+                          session && (
+                            <span
+                              className={`session-pill session-pill-${session.state}`}
+                              title={session.reason || sessionStatusLabel(session)}
+                            >
+                              <span className="session-dot" aria-hidden="true" />
+                              {sessionStatusLabel(session)}
+                            </span>
+                          )}
                         <button
                           type="button"
                           className="card-edit-btn"
@@ -173,9 +174,10 @@ export function TaskBoardView({
                     <div className="board-card-title">{task.title}</div>
                     <div className="board-card-parent">{task.parentLabel}</div>
 
-                    {isAgentStageStatus(task.status) && session?.reason && (
-                      <div className="board-card-session-note">{session.reason}</div>
-                    )}
+                    {(isAgentStageStatus(task.status) || session?.state === 'needs_input') &&
+                      session?.reason && (
+                        <div className="board-card-session-note">{session.reason}</div>
+                      )}
 
                     <div className="board-card-bottom">
                       <div className="board-card-pills">
