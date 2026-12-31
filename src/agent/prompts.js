@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { AGENT_TASK_STATUSES } from '../config.js';
 
 const STAGE_TITLES = {
@@ -68,9 +69,47 @@ export function buildStagePrompt(task, stage, { resume = false, parentContext = 
 }
 
 /**
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ * Resolves the active agent CLI provider ('claude' or 'gemini') from explicit
+ * configuration or the target binary name.
+ * @param {{ bin?: string, provider?: string }} [options]
+ * @returns {'claude' | 'gemini'}
  */
-export function buildAgentCliArgs({ stage, sessionName, resume = false, prompt, extraArgs = [] }) {
+export function resolveAgentProvider({ bin = '', provider = '' } = {}) {
+  const normalized = String(provider ?? '')
+    .trim()
+    .toLowerCase();
+  if (normalized === 'gemini' || normalized === 'claude') {
+    return normalized;
+  }
+  const base = path.basename(String(bin ?? '')).toLowerCase();
+  return base.includes('gemini') ? 'gemini' : 'claude';
+}
+
+/**
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], bin?: string, provider?: string }} options
+ */
+export function buildAgentCliArgs({
+  stage,
+  sessionName,
+  resume = false,
+  prompt,
+  extraArgs = [],
+  bin = '',
+  provider = '',
+}) {
+  const resolvedProvider = resolveAgentProvider({ bin, provider });
+
+  if (resolvedProvider === 'gemini') {
+    const modeArgs =
+      stage === 'in_planning'
+        ? ['--approval-mode', 'plan']
+        : resume
+          ? ['--approval-mode', 'default']
+          : [];
+    const sessionArgs = resume ? ['--resume', 'latest'] : [];
+    return [...sessionArgs, ...modeArgs, ...extraArgs, '--prompt-interactive', prompt];
+  }
+
   const modeArgs =
     stage === 'in_planning'
       ? ['--permission-mode', 'plan']
@@ -84,14 +123,18 @@ export function buildAgentCliArgs({ stage, sessionName, resume = false, prompt, 
 
 /**
  * Cohesive internal CLI launch specification (args + env vars).
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], bin?: string, provider?: string }} options
  */
 export function buildAgentLaunchSpec(options) {
+  const resolvedProvider = resolveAgentProvider(options);
   return {
     args: buildAgentCliArgs(options),
-    env: {
-      CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
-      FORCE_COLOR: '1',
-    },
+    env:
+      resolvedProvider === 'gemini'
+        ? { FORCE_COLOR: '1' }
+        : {
+            CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
+            FORCE_COLOR: '1',
+          },
   };
 }

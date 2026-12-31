@@ -267,6 +267,36 @@ sys.exit(0)
       'default',
       'implement',
     ]);
+
+    const geminiPlanArgs = buildAgentCliArgs({
+      stage: 'in_planning',
+      sessionName: 'ph-TSK-5',
+      resume: false,
+      prompt: 'plan it',
+      bin: 'gemini',
+    });
+    assert.deepEqual(geminiPlanArgs, [
+      '--approval-mode',
+      'plan',
+      '--prompt-interactive',
+      'plan it',
+    ]);
+
+    const geminiResumeArgs = buildAgentCliArgs({
+      stage: 'implementation',
+      sessionName: 'ph-TSK-5',
+      resume: true,
+      prompt: 'continue',
+      provider: 'gemini',
+    });
+    assert.deepEqual(geminiResumeArgs, [
+      '--resume',
+      'latest',
+      '--approval-mode',
+      'default',
+      '--prompt-interactive',
+      'continue',
+    ]);
   });
 
   it('starts a PTY session on In Planning, completes (green), and resumes with --resume across Implementation and Ready for Review', async () => {

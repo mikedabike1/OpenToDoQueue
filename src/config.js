@@ -74,9 +74,12 @@ export const STATUS_LABELS = {
 };
 
 const agentWorkdir = process.env.AGENT_WORKDIR ?? process.env.CLAUDE_WORKDIR;
+const rawAgentProvider = (process.env.AGENT_PROVIDER ?? '').trim().toLowerCase();
+const defaultAgentBin = rawAgentProvider === 'gemini' ? 'gemini' : 'claude';
 
 export const AGENT_CONFIG = {
-  bin: process.env.AGENT_BIN ?? process.env.CLAUDE_BIN ?? 'claude',
+  provider: rawAgentProvider,
+  bin: process.env.AGENT_BIN ?? process.env.CLAUDE_BIN ?? defaultAgentBin,
   workdir: agentWorkdir ? path.resolve(agentWorkdir) : ROOT_DIR,
   extraArgs: (process.env.AGENT_ARGS ?? process.env.CLAUDE_ARGS ?? '').split(/\s+/).filter(Boolean),
 };
