@@ -1,0 +1,416 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import {
+  buildDeployCommands,
+  createRuntimePackageJson,
+  deployDev,
+  resolveDeployConfig,
+  stageDeployBundle,
+  verifyHttpHealth,
+} from '../scripts/deploy-dev.js';
+
+function createFixtureRepo() {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-deploy-fixture-'));
+  fs.mkdirSync(path.join(rootDir, 'dist', 'assets'), { recursive: true });
+  fs.mkdirSync(path.join(rootDir, 'src', 'adapters'), { recursive: true });
+  fs.writeFileSync(path.join(rootDir, 'dist', 'index.html'), '<!doctype html><html></html>\n');
+  fs.writeFileSync(path.join(rootDir, 'dist', 'assets', 'app.js'), 'console.log("ok");\n');
+  fs.writeFileSync(path.join(rootDir, 'src', 'server.js'), 'export const ok = true;\n');
+  fs.writeFileSync(path.join(rootDir, 'src', 'adapters', 'local.js'), 'export default {};\n');
+  fs.writeFileSync(
+    path.join(rootDir, 'package.json'),
+    JSON.stringify(
+      {
+        name: 'project-harness',
+        version: '0.1.0',
+        description: 'Test app',
+        type: 'module',
+        main: 'src/server.js',
+        engines: { node: '>=22.5.0' },
+        license: 'Apache-2.0',
+        dependencies: { react: '^19.3.1' },
+        devDependencies: { vite: '^8.4.6' },
+      },
+      null,
+      2
+    )
+  );
+  return rootDir;
+}
+
+describe('deploy-dev configuration and validation', () => {
+  it('resolves app-host defaults and auto-detects ~/.ssh/id_ed25519 when present', () => {
+    const homeDir = '/home/mikedabike';
+    const expectedKey = path.join(homeDir, '.ssh', 'id_ed25519');
+    const config = resolveDeployConfig([], {
+      env: {},
+      homeDir,
+      existsSync: (target) => target === expectedKey,
+    });
+
+    assert.equal(config.host, 'serve-purs-alot');
+    assert.equal(config.user, 'mikedabike');
+    assert.equal(config.sshKey, expectedKey);
+    assert.equal(config.remotePath, '/srv/apps/node');
+    assert.equal(config.localPath, '');
+    assert.equal(config.container, 'app-host');
+    assert.equal(config.service, 'node-app');
+    assert.equal(config.restart, true);
+    assert.equal(config.healthCheck, true);
+  });
+
+  it('omits -i sshKey when default ~/.ssh/id_ed25519 does not exist', () => {
+    const config = resolveDeployConfig([], {
+      env: {},
+      homeDir: '/home/runner',
+      existsSync: () => false,
+    });
+
+    assert.equal(config.sshKey, '');
+  });
+
+  it('supports env overrides, CLI overrides, and --dev-box mode', () => {
+    const customKey = '/tmp/ci_deploy_key';
+    const config = resolveDeployConfig(
+      [
+        '--dev-box',
+        '--host',
+        '192.168.1.128',
+        '--ssh-port',
+        '2222',
+        '--skip-build',
+        '--dry-run',
+        '--health-url',
+        'http://192.168.1.128:3000/api/health',
+      ],
+      {
+        env: {
+          DEV_DEPLOY_USER: 'dev',
+          DEV_DEPLOY_SSH_KEY: customKey,
+          DEV_DEPLOY_CONTAINER: 'custom-host',
+          DEV_DEPLOY_SERVICE: 'custom-node',
+        },
+        existsSync: (target) => target === customKey,
+      }
+    );
+
+    assert.equal(config.host, '192.168.1.128');
+    assert.equal(config.user, 'dev');
+    assert.equal(config.sshKey, customKey);
+    assert.equal(config.sshPort, '2222');
+    assert.equal(config.localPath, '/home/dev/apps/node');
+    assert.equal(config.container, 'custom-host');
+    assert.equal(config.service, 'custom-node');
+    assert.equal(config.skipBuild, true);
+    assert.equal(config.dryRun, true);
+    assert.equal(config.healthUrl, 'http://192.168.1.128:3000/api/health');
+  });
+
+  it('rejects unsafe values, missing explicit keys, invalid ports, and unknown flags', () => {
+    assert.throws(
+      () => resolveDeployConfig(['--host', 'serve-purs-alot; rm -rf /'], { env: {} }),
+      /Invalid host/
+    );
+    assert.throws(
+      () => resolveDeployConfig(['--container', 'app-host && id'], { env: {} }),
+      /Invalid container/
+    );
+    assert.throws(
+      () => resolveDeployConfig(['--service', 'node-app;whoami'], { env: {} }),
+      /Invalid service/
+    );
+    assert.throws(
+      () => resolveDeployConfig(['--ssh-port', '70000'], { env: {} }),
+      /Invalid sshPort/
+    );
+    assert.throws(
+      () => resolveDeployConfig(['--health-url', 'ftp://192.168.1.128/api/health'], { env: {} }),
+      /Invalid healthUrl protocol/
+    );
+    assert.throws(
+      () =>
+        resolveDeployConfig(['--ssh-key', '/nonexistent/key'], {
+          env: {},
+          existsSync: () => false,
+        }),
+      /SSH key not found/
+    );
+    assert.throws(() => resolveDeployConfig(['--unknown-flag'], { env: {} }), /Unknown option/);
+  });
+});
+
+describe('deploy-dev bundle staging and command construction', () => {
+  it('stages dist/, src/, and a minimal runtime package.json with 0.0.0.0 default HOST', () => {
+    const repoDir = createFixtureRepo();
+    let stageDir = '';
+    try {
+      stageDir = stageDeployBundle(repoDir);
+      assert.ok(fs.existsSync(path.join(stageDir, 'dist', 'index.html')));
+      assert.ok(fs.existsSync(path.join(stageDir, 'dist', 'assets', 'app.js')));
+      assert.ok(fs.existsSync(path.join(stageDir, 'src', 'server.js')));
+      assert.ok(fs.existsSync(path.join(stageDir, 'src', 'adapters', 'local.js')));
+
+      const runtimePkg = JSON.parse(fs.readFileSync(path.join(stageDir, 'package.json'), 'utf8'));
+      assert.equal(runtimePkg.type, 'module');
+      assert.equal(runtimePkg.private, true);
+      assert.equal(runtimePkg.dependencies, undefined);
+      assert.equal(runtimePkg.devDependencies, undefined);
+      assert.match(runtimePkg.scripts.start, /HOST=\$\{HOST:-0\.0\.0\.0\}/);
+      assert.match(runtimePkg.scripts.start, /src\/server\.js/);
+    } finally {
+      if (stageDir) fs.rmSync(stageDir, { recursive: true, force: true });
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails loudly if dist/index.html is missing', () => {
+    const emptyRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-empty-'));
+    try {
+      assert.throws(() => stageDeployBundle(emptyRepo), /Frontend build missing/);
+    } finally {
+      fs.rmSync(emptyRepo, { recursive: true, force: true });
+    }
+  });
+
+  it('creates clean runtime package.json metadata', () => {
+    const pkg = createRuntimePackageJson({ name: 'custom-app', version: '1.2.3' });
+    assert.equal(pkg.name, 'custom-app');
+    assert.equal(pkg.version, '1.2.3');
+    assert.equal(pkg.type, 'module');
+    assert.equal(pkg.private, true);
+  });
+
+  it('builds SSH rsync, restart, status, and remote health commands', () => {
+    const config = resolveDeployConfig([], {
+      env: {},
+      homeDir: '/home/mikedabike',
+      existsSync: (target) => target === '/home/mikedabike/.ssh/id_ed25519',
+    });
+
+    const commands = buildDeployCommands(config, '/tmp/stage-dir');
+
+    assert.equal(commands.sync.cmd, 'rsync');
+    assert.deepEqual(commands.sync.args, [
+      '-avz',
+      '--delete',
+      '--exclude=/data/',
+      '--exclude=/.env',
+      '--exclude=/.env.*',
+      '-e',
+      'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i /home/mikedabike/.ssh/id_ed25519',
+      '/tmp/stage-dir/',
+      'mikedabike@serve-purs-alot:/srv/apps/node/',
+    ]);
+
+    assert.equal(commands.restart.cmd, 'ssh');
+    assert.deepEqual(commands.restart.args, [
+      '-o',
+      'BatchMode=yes',
+      '-o',
+      'StrictHostKeyChecking=accept-new',
+      '-i',
+      '/home/mikedabike/.ssh/id_ed25519',
+      'mikedabike@serve-purs-alot',
+      'docker',
+      'exec',
+      'app-host',
+      'supervisorctl',
+      'restart',
+      'node-app',
+    ]);
+
+    assert.equal(commands.status.args.at(-2), 'status');
+    assert.equal(commands.status.args.at(-1), 'node-app');
+    assert.ok(commands.remoteHealthCheck.stdin?.includes('/api/health'));
+  });
+
+  it('builds local rsync command for --dev-box while keeping SSH restart', () => {
+    const config = resolveDeployConfig(['--dev-box'], {
+      env: {},
+      homeDir: '/home/dev',
+      existsSync: () => false,
+    });
+
+    const commands = buildDeployCommands(config, '/tmp/stage-dir');
+
+    assert.equal(commands.sync.cmd, 'rsync');
+    assert.deepEqual(commands.sync.args, [
+      '-av',
+      '--delete',
+      '--exclude=/data/',
+      '--exclude=/.env',
+      '--exclude=/.env.*',
+      '/tmp/stage-dir/',
+      '/home/dev/apps/node/',
+    ]);
+    assert.equal(commands.restart.cmd, 'ssh');
+  });
+});
+
+describe('deployDev execution and health checks', () => {
+  it('runs build, sync, restart, status, and remote health check in order', async () => {
+    const repoDir = createFixtureRepo();
+    /** @type {Array<{ cmd: string, args: string[], hasStdin: boolean }>} */
+    const executed = [];
+    const logs = [];
+
+    try {
+      const config = resolveDeployConfig([], {
+        env: {},
+        rootDir: repoDir,
+        existsSync: () => false,
+      });
+
+      await deployDev(config, {
+        runCommand: (spec) => {
+          executed.push({ cmd: spec.cmd, args: spec.args, hasStdin: Boolean(spec.stdin) });
+        },
+        log: (msg) => logs.push(msg),
+      });
+
+      assert.equal(executed.length, 5);
+      assert.deepEqual(executed[0], { cmd: 'npm', args: ['run', 'build:web'], hasStdin: false });
+      assert.equal(executed[1].cmd, 'rsync');
+      assert.equal(executed[2].cmd, 'ssh');
+      assert.equal(executed[2].args.at(-2), 'restart');
+      assert.equal(executed[3].cmd, 'ssh');
+      assert.equal(executed[3].args.at(-2), 'status');
+      assert.equal(executed[4].cmd, 'ssh');
+      assert.equal(executed[4].hasStdin, true);
+      assert.ok(logs.some((line) => line.includes('Dev deploy complete')));
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports --dry-run and --skip-build without running rsync or ssh', async () => {
+    const repoDir = createFixtureRepo();
+    const executed = [];
+    const logs = [];
+
+    try {
+      const config = resolveDeployConfig(['--dry-run', '--skip-build'], {
+        env: {},
+        rootDir: repoDir,
+        existsSync: () => false,
+      });
+
+      const result = await deployDev(config, {
+        runCommand: (spec) => executed.push(spec),
+        log: (msg) => logs.push(msg),
+      });
+
+      assert.equal(result.dryRun, true);
+      assert.equal(executed.length, 0);
+      assert.ok(logs.some((line) => line.includes('[dry-run] Sync: rsync')));
+      assert.ok(logs.some((line) => line.includes('[dry-run] Restart: ssh')));
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses verifyHealth directly when --health-url is provided', async () => {
+    const repoDir = createFixtureRepo();
+    const executed = [];
+    const checkedUrls = [];
+
+    try {
+      const config = resolveDeployConfig(
+        ['--skip-build', '--health-url', 'http://192.168.1.128:3000/api/health'],
+        {
+          env: {},
+          rootDir: repoDir,
+          existsSync: () => false,
+        }
+      );
+
+      await deployDev(config, {
+        runCommand: (spec) => executed.push(spec),
+        verifyHealth: async (url) => {
+          checkedUrls.push(url);
+          return { status: 'ok', source: 'local' };
+        },
+        log: () => {},
+      });
+
+      assert.equal(executed.length, 3);
+      assert.deepEqual(checkedUrls, ['http://192.168.1.128:3000/api/health']);
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves destination data/ and .env while deleting stale deployed files via real rsync', async () => {
+    const repoDir = createFixtureRepo();
+    const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-deploy-target-'));
+    try {
+      fs.mkdirSync(path.join(targetDir, 'data'), { recursive: true });
+      fs.writeFileSync(path.join(targetDir, 'data', 'project-harness.db'), 'sqlite-bytes');
+      fs.writeFileSync(path.join(targetDir, '.env'), 'SOURCE_OF_TRUTH=local\n');
+      fs.writeFileSync(path.join(targetDir, 'stale-old-file.txt'), 'should-be-removed');
+
+      const config = resolveDeployConfig(
+        ['--skip-build', '--local-path', targetDir, '--no-restart'],
+        {
+          env: {},
+          rootDir: repoDir,
+          existsSync: () => false,
+        }
+      );
+
+      await deployDev(config, { log: () => {} });
+
+      assert.equal(
+        fs.readFileSync(path.join(targetDir, 'data', 'project-harness.db'), 'utf8'),
+        'sqlite-bytes'
+      );
+      assert.equal(
+        fs.readFileSync(path.join(targetDir, '.env'), 'utf8'),
+        'SOURCE_OF_TRUTH=local\n'
+      );
+      assert.equal(fs.existsSync(path.join(targetDir, 'stale-old-file.txt')), false);
+      assert.equal(fs.existsSync(path.join(targetDir, 'dist', 'index.html')), true);
+      assert.equal(fs.existsSync(path.join(targetDir, 'src', 'server.js')), true);
+      assert.equal(fs.existsSync(path.join(targetDir, 'package.json')), true);
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+      fs.rmSync(targetDir, { recursive: true, force: true });
+    }
+  });
+
+  it('retries HTTP health checks before succeeding and fails after max attempts', async () => {
+    let calls = 0;
+    const body = await verifyHttpHealth('http://192.168.1.128:3000/api/health', {
+      maxAttempts: 3,
+      delayMs: 0,
+      sleep: async () => {},
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls < 2) {
+          throw new Error('ECONNREFUSED');
+        }
+        return /** @type {Response} */ ({
+          ok: true,
+          json: async () => ({ status: 'ok', source: 'local' }),
+        });
+      },
+    });
+
+    assert.equal(calls, 2);
+    assert.deepEqual(body, { status: 'ok', source: 'local' });
+
+    await assert.rejects(
+      () =>
+        verifyHttpHealth('http://192.168.1.128:3000/api/health', {
+          maxAttempts: 2,
+          delayMs: 0,
+          sleep: async () => {},
+          fetchImpl: async () => /** @type {Response} */ ({ ok: false, json: async () => ({}) }),
+        }),
+      /Health check failed after 2 attempts/
+    );
+  });
+});

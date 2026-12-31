@@ -113,3 +113,42 @@ Open **http://127.0.0.1:3000** in your browser.
 - **Agent Sessions**: `GET /api/agent/sessions`, `GET /api/agent/events` (SSE), `GET /api/agent/sessions/:taskId`, `GET /api/agent/sessions/:taskId/stream` (SSE), `POST /api/agent/sessions/:taskId/{start,input,resize,stop}`
 
 Validation and unmatched remote reference errors (e.g. unknown Jira assignee, sprint, or transition; unknown GitLab assignee or milestone) fail loudly with HTTP `422` and include `{ error, details: { field, value, validOptions } }` so clients can surface valid choices directly.
+
+## Dev Deploy (`app-host`)
+
+Deploy the compiled frontend (`dist/`), zero-dependency Node.js 22 backend (`src/`), and a minimal runtime `package.json` (which binds `0.0.0.0` by default inside Docker unless `HOST` is set) to the `app-host` container on `serve-purs-alot` (`/srv/apps/node`), preserving `/srv/apps/node/data/` and `.env*` files.
+
+### Trigger Locally
+
+```bash
+# Build dist/, sync to mikedabike@serve-purs-alot:/srv/apps/node, restart node-app, and verify /api/health
+npm run deploy:dev
+
+# Preview commands and verify bundle staging without syncing or restarting
+npm run deploy:dev -- --dry-run
+
+# From inside dev-box (sync directly to /home/dev/apps/node, then restart via SSH)
+npm run deploy:dev -- --dev-box
+```
+
+### Trigger via CI/CD
+
+The `deploy-dev` job in `.github/workflows/ci.yml` runs on a `self-hosted` runner on your local network:
+
+- **Automatic**: runs after `check` passes on every push to `main`.
+- **Manual**: run the `CI` workflow via `workflow_dispatch` with `deploy_dev` enabled.
+
+### Environment Variables & Overrides
+
+| Variable                 | Default                     | Description                                                                        |
+| ------------------------ | --------------------------- | ---------------------------------------------------------------------------------- |
+| `DEV_DEPLOY_HOST`        | `serve-purs-alot`           | Target SSH host (e.g. `192.168.1.128`)                                             |
+| `DEV_DEPLOY_USER`        | `mikedabike`                | SSH username (set empty to rely on `~/.ssh/config`)                                |
+| `DEV_DEPLOY_SSH_KEY`     | `~/.ssh/id_ed25519`         | SSH private key path (auto-detected if present; optional CI secret also supported) |
+| `DEV_DEPLOY_SSH_PORT`    | —                           | Optional SSH port                                                                  |
+| `DEV_DEPLOY_REMOTE_PATH` | `/srv/apps/node`            | Remote host deploy path                                                            |
+| `DEV_DEPLOY_LOCAL_PATH`  | —                           | Optional local bind-mount sync path (e.g. `/home/dev/apps/node` inside `dev-box`)  |
+| `DEV_DEPLOY_CONTAINER`   | `app-host`                  | Docker container name running `supervisord`                                        |
+| `DEV_DEPLOY_SERVICE`     | `node-app`                  | `supervisord` service name to restart                                              |
+| `DEV_DEPLOY_HEALTH_URL`  | —                           | Optional direct HTTP `/api/health` URL (defaults to in-container `/api/health`)    |
+| `DEV_DEPLOY_URL`         | `http://192.168.1.128:3000` | GitHub Actions `dev` environment URL (CI variable)                                 |
