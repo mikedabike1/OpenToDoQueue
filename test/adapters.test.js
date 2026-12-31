@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { GitLabAdapter, JiraAdapter, createAdapter } from '../src/adapters/index.js';
+import { GitHubAdapter, GitLabAdapter, JiraAdapter, createAdapter } from '../src/adapters/index.js';
 
 function jsonResponse(body, status = 200) {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -29,6 +29,14 @@ describe('Source of Truth Adapters', () => {
     });
     assert.equal(gitlab.type, 'gitlab');
     assert.equal(gitlab.configured, true);
+
+    const github = createAdapter({
+      source: 'github',
+      github: { token: 'tok', repo: 'mikedabike1/OpenToDoQueue' },
+    });
+    assert.equal(github.type, 'github');
+    assert.equal(github.configured, true);
+    assert.equal(github.getMetadata().repo, 'mikedabike1/OpenToDoQueue');
 
     assert.throws(() => createAdapter({ source: 'notion' }), /Unsupported SOURCE_OF_TRUTH/);
   });
@@ -817,6 +825,105 @@ describe('Source of Truth Adapters', () => {
     await adapter.removeIssueLink('feature', 'PH-1', 'l1');
     assert.ok(
       calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/rest/api/3/issueLink/l1'))
+    );
+  });
+
+  it('GitHubAdapter maps hierarchy, filters out PRs, supports comments, and validates assignees/milestones', async () => {
+    const sampleIssues = [
+      {
+        number: 22,
+        title: 'Orca Integration Feature',
+        body: 'Umbrella epic',
+        state: 'open',
+        labels: [
+          { name: 'type::feature' },
+          { name: 'status::in_progress' },
+          { name: 'priority::high' },
+        ],
+        assignees: [{ login: 'mikedabike1' }],
+        milestone: { number: 1, title: 'Sprint 1' },
+        html_url: 'https://github.com/mikedabike1/OpenToDoQueue/issues/22',
+      },
+      {
+        number: 15,
+        title: 'Extract provider interface',
+        body: 'Task body',
+        state: 'open',
+        labels: [{ name: 'type::task' }],
+        assignees: [],
+        milestone: null,
+        html_url: 'https://github.com/mikedabike1/OpenToDoQueue/issues/15',
+      },
+      {
+        number: 14,
+        title: 'Some Pull Request',
+        body: 'PR body',
+        state: 'closed',
+        pull_request: { url: 'https://api.github.com/repos/mikedabike1/OpenToDoQueue/pulls/14' },
+        labels: [],
+      },
+    ];
+
+    const fetchImpl = async (url, init = {}) => {
+      const method = (init.method ?? 'GET').toUpperCase();
+      if (url.includes('/issues?') && method === 'GET') {
+        return jsonResponse(sampleIssues);
+      }
+      if (url.includes('/assignees')) {
+        return jsonResponse([{ id: 1, login: 'mikedabike1' }]);
+      }
+      if (url.includes('/milestones')) {
+        return jsonResponse([{ number: 1, title: 'Sprint 1', state: 'open' }]);
+      }
+      if (url.includes('/issues/15/comments') && method === 'POST') {
+        const body = JSON.parse(init.body);
+        return jsonResponse(
+          {
+            id: 99,
+            user: { login: 'mikedabike1' },
+            body: body.body,
+            created_at: '2026-12-30T00:00:00Z',
+          },
+          201
+        );
+      }
+      return jsonResponse({ message: `Unexpected ${method} ${url}` }, 500);
+    };
+
+    const adapter = new GitHubAdapter({
+      config: { token: 'tok', repo: 'mikedabike1/OpenToDoQueue' },
+      fetchImpl,
+    });
+
+    const tree = await adapter.getTree();
+    assert.equal(tree.features.length, 1);
+    assert.equal(tree.features[0].key, '#22');
+    assert.equal(tree.features[0].status, 'in_progress');
+    assert.equal(tree.features[0].assignee, 'mikedabike1');
+    assert.equal(tree.features[0].iteration, 'Sprint 1');
+    // PR #14 must be excluded; unlabeled/task issue #15 is a standalone Task
+    assert.equal(tree.standaloneTasks.length, 1);
+    assert.equal(tree.standaloneTasks[0].key, '#15');
+
+    const comment = await adapter.addComment('task', '15', 'Started work');
+    assert.equal(comment.author, 'mikedabike1');
+    assert.equal(comment.body, 'Started work');
+
+    await assert.rejects(
+      () => adapter.createItem('task', { title: 'Bad Assignee', assignee: 'unknown-user' }),
+      (err) => err.statusCode === 422 && err.details?.field === 'assignee'
+    );
+
+    await assert.rejects(
+      () => adapter.createItem('task', { title: 'Bad Milestone', iteration: 'Sprint 99' }),
+      (err) => err.statusCode === 422 && err.details?.field === 'iteration'
+    );
+
+    const unconfigured = new GitHubAdapter({ config: {} });
+    assert.equal(unconfigured.configured, false);
+    await assert.rejects(
+      () => unconfigured.getTree(),
+      (err) => err.statusCode === 503
     );
   });
 });

@@ -47,6 +47,25 @@ export const GITLAB_CONFIG = {
   parentPrefix: process.env.GITLAB_PARENT_PREFIX ?? 'parent::',
 };
 
+const rawGithubRepo = (process.env.GITHUB_REPO ?? '').trim();
+const [splitOwner, splitRepo] = rawGithubRepo.includes('/')
+  ? rawGithubRepo.split('/', 2)
+  : ['', rawGithubRepo];
+
+export const GITHUB_CONFIG = {
+  baseUrl: process.env.GITHUB_BASE_URL ?? 'https://api.github.com',
+  token: process.env.GITHUB_TOKEN ?? '',
+  owner: (process.env.GITHUB_OWNER ?? splitOwner ?? '').trim(),
+  repo: (splitOwner ? splitRepo : (process.env.GITHUB_REPO ?? '')).trim(),
+  featureLabel: process.env.GITHUB_FEATURE_LABEL ?? 'type::feature',
+  pbiLabel: process.env.GITHUB_PBI_LABEL ?? 'type::pbi',
+  taskLabel: process.env.GITHUB_TASK_LABEL ?? 'type::task',
+  statusPrefix: process.env.GITHUB_STATUS_PREFIX ?? 'status::',
+  priorityPrefix: process.env.GITHUB_PRIORITY_PREFIX ?? 'priority::',
+  teamPrefix: process.env.GITHUB_TEAM_PREFIX ?? 'team::',
+  parentPrefix: process.env.GITHUB_PARENT_PREFIX ?? 'parent::',
+};
+
 export const FEATURE_STATUSES = ['backlog', 'planned', 'in_progress', 'review', 'done'];
 export const PBI_STATUSES = ['backlog', 'planned', 'in_progress', 'review', 'done'];
 export const TASK_STATUSES = [

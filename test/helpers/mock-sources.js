@@ -1,3 +1,4 @@
+import { GitHubAdapter } from '../../src/adapters/github.js';
 import { GitLabAdapter } from '../../src/adapters/gitlab.js';
 import { JiraAdapter } from '../../src/adapters/jira.js';
 
@@ -438,6 +439,116 @@ export function createInMemoryGitLabAdapter({
 
   return new GitLabAdapter({
     config: { baseUrl: 'https://gitlab.example.com', token: 'tok', projectId: 'group/proj' },
+    fetchImpl,
+  });
+}
+
+export function createInMemoryGitHubAdapter() {
+  let seq = 1;
+  const issues = new Map();
+  const commentsByNumber = new Map();
+  const users = [
+    { id: 1, login: 'Alice' },
+    { id: 2, login: 'Bob' },
+  ];
+  const milestones = [{ number: 1, title: 'Sprint 1', state: 'open' }];
+
+  const fetchImpl = async (url, init = {}) => {
+    const method = (init.method ?? 'GET').toUpperCase();
+    const body = init.body ? JSON.parse(init.body) : {};
+    const parsedUrl = new URL(url);
+
+    if (parsedUrl.pathname.endsWith('/assignees')) {
+      return jsonResponse(users);
+    }
+    if (parsedUrl.pathname.endsWith('/milestones')) {
+      return jsonResponse(milestones);
+    }
+    if (parsedUrl.pathname.endsWith('/labels')) {
+      const seen = new Set();
+      for (const issue of issues.values()) {
+        for (const l of issue.labels) seen.add(typeof l === 'string' ? l : l.name);
+      }
+      const list = [...seen].map((name, idx) => ({ id: idx + 1, name }));
+      return jsonResponse(list);
+    }
+    if (parsedUrl.pathname.endsWith('/issues') && method === 'GET') {
+      return jsonResponse([...issues.values()]);
+    }
+    if (parsedUrl.pathname.endsWith('/issues') && method === 'POST') {
+      const number = seq++;
+      const rawLabels = Array.isArray(body.labels) ? body.labels : [];
+      const labels = rawLabels.map((name) => ({ name }));
+      const assignees = Array.isArray(body.assignees)
+        ? body.assignees.map((login) => users.find((u) => u.login === login)).filter(Boolean)
+        : [];
+      const milestone =
+        body.milestone !== null && body.milestone !== undefined
+          ? (milestones.find((m) => m.number === body.milestone) ?? null)
+          : null;
+      const issue = {
+        number,
+        title: body.title ?? '',
+        body: body.body ?? '',
+        state: 'open',
+        state_reason: null,
+        labels,
+        assignees,
+        milestone,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        html_url: `https://github.com/org/repo/issues/${number}`,
+      };
+      issues.set(String(number), issue);
+      return jsonResponse(issue, 201);
+    }
+
+    const commentsMatch = parsedUrl.pathname.match(/\/issues\/([^/]+)\/comments$/);
+    if (commentsMatch) {
+      const number = decodeURIComponent(commentsMatch[1]);
+      if (!issues.has(number)) return jsonResponse({ message: 'Not Found' }, 404);
+      const list = commentsByNumber.get(number) ?? [];
+      if (method === 'GET') return jsonResponse(list);
+      if (method === 'POST') {
+        const entry = {
+          id: list.length + 1,
+          user: { login: users[0]?.login ?? 'Alice' },
+          body: body.body,
+          created_at: new Date().toISOString(),
+        };
+        list.push(entry);
+        commentsByNumber.set(number, list);
+        return jsonResponse(entry, 201);
+      }
+    }
+
+    const issueMatch = parsedUrl.pathname.match(/\/issues\/([^/?]+)$/);
+    if (issueMatch) {
+      const number = decodeURIComponent(issueMatch[1]);
+      if (method === 'GET') {
+        const issue = issues.get(number);
+        return issue ? jsonResponse(issue) : jsonResponse({ message: 'Not Found' }, 404);
+      }
+      if (method === 'PATCH') {
+        const issue = issues.get(number);
+        if (!issue) return jsonResponse({ message: 'Not Found' }, 404);
+        if (body.title !== undefined) issue.title = body.title;
+        if (body.body !== undefined) issue.body = body.body;
+        if (body.state !== undefined) issue.state = body.state;
+        if (body.state_reason !== undefined) issue.state_reason = body.state_reason;
+        if (Array.isArray(body.labels)) {
+          issue.labels = body.labels.map((name) => ({ name }));
+        }
+        issue.updated_at = new Date().toISOString();
+        return jsonResponse(issue);
+      }
+    }
+
+    return jsonResponse({ error: `Unexpected GitHub request: ${method} ${url}` }, 500);
+  };
+
+  return new GitHubAdapter({
+    config: { baseUrl: 'https://api.github.com', token: 'tok', owner: 'org', repo: 'repo' },
     fetchImpl,
   });
 }

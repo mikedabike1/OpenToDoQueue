@@ -1,15 +1,17 @@
-import { DB_PATH, GITLAB_CONFIG, JIRA_CONFIG, SOURCE_OF_TRUTH } from '../config.js';
+import { DB_PATH, GITHUB_CONFIG, GITLAB_CONFIG, JIRA_CONFIG, SOURCE_OF_TRUTH } from '../config.js';
+import { GitHubAdapter } from './github.js';
 import { GitLabAdapter } from './gitlab.js';
 import { JiraAdapter } from './jira.js';
 import { LocalSqliteAdapter } from './local.js';
 
-export const SUPPORTED_SOURCES = ['local', 'jira', 'gitlab'];
+export const SUPPORTED_SOURCES = ['local', 'jira', 'gitlab', 'github'];
 
 export function createAdapter({
   source = SOURCE_OF_TRUTH,
   dbPath = DB_PATH,
   jira = JIRA_CONFIG,
   gitlab = GITLAB_CONFIG,
+  github = GITHUB_CONFIG,
   fetchImpl = globalThis.fetch,
 } = {}) {
   const normalized = String(source ?? 'local')
@@ -24,6 +26,8 @@ export function createAdapter({
       return new JiraAdapter({ config: jira, fetchImpl });
     case 'gitlab':
       return new GitLabAdapter({ config: gitlab, fetchImpl });
+    case 'github':
+      return new GitHubAdapter({ config: github, fetchImpl });
     default:
       throw new Error(
         `Unsupported SOURCE_OF_TRUTH "${source}". Expected one of: ${SUPPORTED_SOURCES.join(', ')}.`
@@ -35,3 +39,4 @@ export { SourceOfTruthAdapter } from './base.js';
 export { LocalSqliteAdapter } from './local.js';
 export { JiraAdapter } from './jira.js';
 export { GitLabAdapter } from './gitlab.js';
+export { GitHubAdapter } from './github.js';

@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { LocalSqliteAdapter } from '../src/adapters/local.js';
 import { ALLOWED_OPTION_FIELDS, UNIFIED_WORK_ITEM_FIELDS } from '../src/work-items.js';
-import { createInMemoryGitLabAdapter, createInMemoryJiraAdapter } from './helpers/mock-sources.js';
+import {
+  createInMemoryGitHubAdapter,
+  createInMemoryGitLabAdapter,
+  createInMemoryJiraAdapter,
+} from './helpers/mock-sources.js';
 
 const ADAPTER_FACTORIES = [
   ['local', () => new LocalSqliteAdapter({ dbPath: ':memory:' })],
   ['jira', () => createInMemoryJiraAdapter()],
   ['gitlab', () => createInMemoryGitLabAdapter()],
+  ['github', () => createInMemoryGitHubAdapter()],
 ];
 
 describe('Source-of-Truth Adapter Contract Suite', () => {

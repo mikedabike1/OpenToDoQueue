@@ -11,6 +11,7 @@ Designed as a clean, zero-dependency Node.js 22 foundation that can later host a
   - `local` (**default**): Embedded SQLite via Node.js 22 built-in `node:sqlite` (`data/project-harness.db` with WAL mode and foreign-key cascades)
   - `jira`: Jira Cloud REST API v3 + Agile API (Epics → Stories → Sub-tasks)
   - `gitlab`: GitLab REST API v4 (scoped type/parent/status/team/priority labels + milestones/iterations)
+  - `github`: GitHub REST API v3 (scoped type/parent/status/team/priority labels + milestones)
 - **Web App**: TypeScript + React (`web/`) built into `dist/` with Vite
 - **Tests**: Node.js built-in test runner (`node --test`)
 
@@ -100,6 +101,22 @@ Open **http://127.0.0.1:3000** in your browser.
 | `GITLAB_PRIORITY_PREFIX` | `priority::`         | Scoped label prefix for priority                         |
 | `GITLAB_TEAM_PREFIX`     | `team::`             | Scoped label prefix for team assignment                  |
 | `GITLAB_PARENT_PREFIX`   | `parent::`           | Scoped label prefix linking child issues to parent IID   |
+
+### GitHub Adapter (`SOURCE_OF_TRUTH=github`)
+
+| Variable                 | Default                  | Description                                                                    |
+| ------------------------ | ------------------------ | ------------------------------------------------------------------------------ |
+| `GITHUB_BASE_URL`        | `https://api.github.com` | GitHub REST API base URL                                                       |
+| `GITHUB_TOKEN`           | —                        | GitHub personal access token (`repo` scope) or `gh auth token`                 |
+| `GITHUB_REPO`            | —                        | Target repository (`owner/repo`, or repo name when `GITHUB_OWNER` is also set) |
+| `GITHUB_OWNER`           | —                        | Optional repository owner (if not included in `GITHUB_REPO`)                   |
+| `GITHUB_FEATURE_LABEL`   | `type::feature`          | Label identifying Feature issues                                               |
+| `GITHUB_PBI_LABEL`       | `type::pbi`              | Label identifying PBI issues                                                   |
+| `GITHUB_TASK_LABEL`      | `type::task`             | Label identifying Task issues                                                  |
+| `GITHUB_STATUS_PREFIX`   | `status::`               | Scoped label prefix for status                                                 |
+| `GITHUB_PRIORITY_PREFIX` | `priority::`             | Scoped label prefix for priority                                               |
+| `GITHUB_TEAM_PREFIX`     | `team::`                 | Scoped label prefix for team assignment                                        |
+| `GITHUB_PARENT_PREFIX`   | `parent::`               | Scoped label prefix linking child issues to parent issue number                |
 
 ## REST API
 
