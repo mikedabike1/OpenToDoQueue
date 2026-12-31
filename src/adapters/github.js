@@ -314,17 +314,22 @@ export class GitHubAdapter extends SourceOfTruthAdapter {
 
   /** @param {{ field?: string, query?: string, kind?: string, id?: string }} [params] */
   async searchOptions({ field, query = '', kind = '' } = {}) {
-    const handlers = {
-      assignee: () => this.searchAssigneeOptions(query),
-      iteration: () => this.searchIterationOptions(query),
-      team: () => this.searchTeamOptions(query),
-      status: () => getStaticStatusOptions(kind, query),
-      priority: () => getPriorityOptions(query),
-      labels: () => this.searchLabelOptions(query),
-    };
-    const handler = handlers[field];
-    if (!handler) throw unsupportedOptionsFieldError(field);
-    return handler();
+    switch (field) {
+      case 'assignee':
+        return this.searchAssigneeOptions(query);
+      case 'iteration':
+        return this.searchIterationOptions(query);
+      case 'team':
+        return this.searchTeamOptions(query);
+      case 'status':
+        return getStaticStatusOptions(kind, query);
+      case 'priority':
+        return getPriorityOptions(query);
+      case 'labels':
+        return this.searchLabelOptions(query);
+      default:
+        throw unsupportedOptionsFieldError(field);
+    }
   }
 
   async buildIssuePayload(data, kind, existingLabels = []) {
