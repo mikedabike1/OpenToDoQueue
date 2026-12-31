@@ -1,6 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { buildWorkItemDraft, buildWorkItemPatch } from '../workspace';
-import type { AnyWorkItem, ApiError, Feature, FieldOption, WorkItemKind } from '../types/domain';
+import type {
+  AnyWorkItem,
+  ApiError,
+  Feature,
+  FieldOption,
+  OptionField,
+  WorkItemKind,
+} from '../types/domain';
 import { CollaborationPanel } from './CollaborationPanel';
 import { WorkItemFields } from './WorkItemFields';
 
@@ -12,7 +19,7 @@ interface InlineFullEditorProps {
   fieldOptions: Record<string, FieldOption[]>;
   isBoard?: boolean;
   onLoadLiveStatusOptions: (kind: WorkItemKind, key: string) => Promise<FieldOption[]>;
-  onOptionQuery: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
+  onOptionQuery: (field: OptionField, query: string) => void;
   onSave: (payload: Record<string, unknown>) => Promise<void>;
   onDelete: () => Promise<void>;
   onCancel: () => void;

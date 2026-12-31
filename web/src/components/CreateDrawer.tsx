@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react';
 import { kindDisplayName } from '../logic/constants';
-import type { ApiError, Feature, FieldOption, WorkItemKind } from '../types/domain';
+import type { ApiError, Feature, FieldOption, OptionField, WorkItemKind } from '../types/domain';
 import { WorkItemFields } from './WorkItemFields';
 
 interface CreateDrawerProps {
@@ -12,7 +12,7 @@ interface CreateDrawerProps {
   error: ApiError | null;
   saving: boolean;
   onFieldChange: (name: string, value: string) => void;
-  onOptionQuery: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
+  onOptionQuery: (field: OptionField, query: string) => void;
   onSubmit: (event: FormEvent) => void;
   onClose: () => void;
 }

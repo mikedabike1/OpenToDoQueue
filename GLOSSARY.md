@@ -29,7 +29,7 @@ An operational command requested alongside a **Work Item** update that changes w
 _Avoid_: Transient field, update flag
 
 **Field Options**:
-The set of valid choices for a **Work Item** field (`assignee`, `team`, `iteration`, `status`, `priority`) offered by the active **Source of Truth**.
+The set of valid choices for a **Work Item** field (`assignee`, `team`, `iteration`, `status`, `priority`, `labels`) offered by the active **Source of Truth**.
 _Avoid_: Dropdown values, metadata
 
 **Hierarchy Tree**:

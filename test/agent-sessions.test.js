@@ -111,6 +111,7 @@ sys.exit(0)
     const app = createAppServer({
       dbPath: ':memory:',
       agent: {
+        provider: 'claude',
         bin: mockAgentPath,
         workdir: tmpDir,
         idleMs: 180,
@@ -251,6 +252,7 @@ sys.exit(0)
       sessionName: 'ph-TSK-5',
       resume: false,
       prompt: 'go',
+      provider: 'claude',
     });
     assert.deepEqual(freshArgs, ['--name', 'ph-TSK-5', '--permission-mode', 'plan', 'go']);
 
@@ -259,6 +261,7 @@ sys.exit(0)
       sessionName: 'ph-TSK-5',
       resume: true,
       prompt: 'implement',
+      bin: 'claude',
     });
     assert.deepEqual(resumedArgs, [
       '--resume',
@@ -266,6 +269,35 @@ sys.exit(0)
       '--permission-mode',
       'default',
       'implement',
+    ]);
+
+    const geminiPlanArgs = buildAgentCliArgs({
+      stage: 'in_planning',
+      sessionName: 'ph-TSK-5',
+      resume: false,
+      prompt: 'plan it',
+    });
+    assert.deepEqual(geminiPlanArgs, [
+      '--approval-mode',
+      'plan',
+      '--prompt-interactive',
+      'plan it',
+    ]);
+
+    const geminiResumeArgs = buildAgentCliArgs({
+      stage: 'implementation',
+      sessionName: 'ph-TSK-5',
+      resume: true,
+      prompt: 'continue',
+      provider: 'gemini',
+    });
+    assert.deepEqual(geminiResumeArgs, [
+      '--resume',
+      'latest',
+      '--approval-mode',
+      'default',
+      '--prompt-interactive',
+      'continue',
     ]);
   });
 
@@ -563,7 +595,11 @@ describe('AgentSessionManager in-process coordinator', () => {
     const sharedSessionDb = new DatabaseSync(':memory:');
     try {
       const ptyA = createFakePtyFactory();
-      const mgrA = new AgentSessionManager({ sessionDb: sharedSessionDb, spawnPty: ptyA.spawnPty });
+      const mgrA = new AgentSessionManager({
+        sessionDb: sharedSessionDb,
+        provider: 'claude',
+        spawnPty: ptyA.spawnPty,
+      });
       const task = { id: 'PH-42', key: 'PH-42', title: 'Jira Task', status: 'in_planning' };
 
       const s1 = mgrA.startSession(task, { stage: 'in_planning' });
@@ -574,7 +610,11 @@ describe('AgentSessionManager in-process coordinator', () => {
 
       // Simulate server restart against the same independent session store
       const ptyB = createFakePtyFactory();
-      const mgrB = new AgentSessionManager({ sessionDb: sharedSessionDb, spawnPty: ptyB.spawnPty });
+      const mgrB = new AgentSessionManager({
+        sessionDb: sharedSessionDb,
+        provider: 'claude',
+        spawnPty: ptyB.spawnPty,
+      });
       mgrB.startSession(task, { stage: 'implementation' });
       assert.ok(ptyB.launches[0].spec.args.includes('--resume'));
       assert.equal(
@@ -630,7 +670,11 @@ describe('AgentSessionManager in-process coordinator', () => {
 
   it('retries fresh with --name when --resume reports a missing session', () => {
     const pty = createFakePtyFactory();
-    const mgr = new AgentSessionManager({ sessionDbPath: ':memory:', spawnPty: pty.spawnPty });
+    const mgr = new AgentSessionManager({
+      sessionDbPath: ':memory:',
+      provider: 'claude',
+      spawnPty: pty.spawnPty,
+    });
     try {
       const task = { id: '7', key: 'TSK-7', title: 'Fallback', status: 'in_planning' };
       mgr.startSession(task, { stage: 'in_planning' });

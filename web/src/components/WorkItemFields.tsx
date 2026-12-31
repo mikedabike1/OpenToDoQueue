@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useAutoSizeTextarea } from '../hooks/useAutoSizeTextarea';
 import { statusOptionsForKind, URGENCY_OPTIONS } from '../logic/constants';
-import type { Feature, FieldOption, WorkItemKind } from '../types/domain';
+import type { Feature, FieldOption, OptionField, WorkItemKind } from '../types/domain';
 
 interface WorkItemFieldsProps {
   kind: WorkItemKind;
@@ -12,7 +12,7 @@ interface WorkItemFieldsProps {
   prefix: string;
   inlineLayout?: boolean;
   onChange: (name: string, value: string) => void;
-  onOptionQuery?: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
+  onOptionQuery?: (field: OptionField, query: string) => void;
 }
 
 export function WorkItemFields({
@@ -50,6 +50,8 @@ export function WorkItemFields({
         })),
       ]
     : staticStatuses;
+  const priorityOptions =
+    (fieldOptions.priority?.length ?? 0) > 0 ? fieldOptions.priority : URGENCY_OPTIONS;
   const idFor = (name: string) => `${prefix}-${name}`;
   const optPrefix = `${prefix}-opt`;
   const fullClass = inlineLayout ? 'field field-full' : 'field';
@@ -75,6 +77,7 @@ export function WorkItemFields({
         autoComplete="off"
         maxLength={120}
         value={values[field] ?? ''}
+        onFocus={() => onOptionQuery?.(field, values[field] ?? '')}
         onChange={(e) => {
           onChange(field, e.target.value);
           onOptionQuery?.(field, e.target.value);
@@ -84,6 +87,50 @@ export function WorkItemFields({
       {renderDatalist(field)}
     </div>
   );
+
+  const renderLabelsInput = () => {
+    const raw = values.labels ?? '';
+    const segments = raw.split(',');
+    const currentToken = segments[segments.length - 1].trim();
+    const priorLabels = segments
+      .slice(0, -1)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const existingLower = new Set(priorLabels.map((s) => s.toLowerCase()));
+    const labelPrefix = priorLabels.length > 0 ? `${priorLabels.join(', ')}, ` : '';
+    const labelSuggestions = (fieldOptions.labels ?? []).filter(
+      (opt) => !existingLower.has(opt.value.toLowerCase())
+    );
+
+    return (
+      <div className="field">
+        <label htmlFor={idFor('labels')}>Labels</label>
+        <input
+          id={idFor('labels')}
+          name="labels"
+          type="text"
+          list={`${optPrefix}-labels`}
+          autoComplete="off"
+          value={raw}
+          onFocus={() => onOptionQuery?.('labels', currentToken)}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            onChange('labels', nextVal);
+            const nextParts = nextVal.split(',');
+            onOptionQuery?.('labels', nextParts[nextParts.length - 1].trim());
+          }}
+          placeholder="Search or enter (comma-separated)"
+        />
+        <datalist id={`${optPrefix}-labels`}>
+          {labelSuggestions.map((opt) => (
+            <option key={`${opt.value}-${opt.id ?? ''}`} value={`${labelPrefix}${opt.value}`}>
+              {opt.meta ? `${opt.label} (${opt.meta})` : opt.label}
+            </option>
+          ))}
+        </datalist>
+      </div>
+    );
+  };
 
   return (
     <>
@@ -138,8 +185,8 @@ export function WorkItemFields({
               value={values.priority ?? 'medium'}
               onChange={(e) => onChange('priority', e.target.value)}
             >
-              {URGENCY_OPTIONS.map((p) => (
-                <option key={p.value} value={p.value}>
+              {priorityOptions.map((p) => (
+                <option key={`${p.value}-${p.label}`} value={p.value}>
                   {p.label}
                 </option>
               ))}
@@ -148,17 +195,7 @@ export function WorkItemFields({
           {renderAutocompleteInput('assignee', 'Assignee')}
           {renderAutocompleteInput('team', 'Team')}
           {renderAutocompleteInput('iteration', 'Iteration / Sprint')}
-          <div className="field">
-            <label htmlFor={idFor('labels')}>Labels</label>
-            <input
-              id={idFor('labels')}
-              name="labels"
-              type="text"
-              value={values.labels ?? ''}
-              onChange={(e) => onChange('labels', e.target.value)}
-              placeholder="e.g. backend, urgent"
-            />
-          </div>
+          {renderLabelsInput()}
         </>
       ) : (
         <>
@@ -186,8 +223,8 @@ export function WorkItemFields({
                 value={values.priority ?? 'medium'}
                 onChange={(e) => onChange('priority', e.target.value)}
               >
-                {URGENCY_OPTIONS.map((p) => (
-                  <option key={p.value} value={p.value}>
+                {priorityOptions.map((p) => (
+                  <option key={`${p.value}-${p.label}`} value={p.value}>
                     {p.label}
                   </option>
                 ))}
@@ -199,17 +236,7 @@ export function WorkItemFields({
             {renderAutocompleteInput('team', 'Team')}
           </div>
           {renderAutocompleteInput('iteration', 'Iteration / Sprint')}
-          <div className="field">
-            <label htmlFor={idFor('labels')}>Labels</label>
-            <input
-              id={idFor('labels')}
-              name="labels"
-              type="text"
-              value={values.labels ?? ''}
-              onChange={(e) => onChange('labels', e.target.value)}
-              placeholder="e.g. backend, urgent"
-            />
-          </div>
+          {renderLabelsInput()}
         </>
       )}
 

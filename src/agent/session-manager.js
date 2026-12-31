@@ -121,6 +121,7 @@ export class AgentSessionManager {
    *   sessionDb?: any,
    *   sessionDbPath?: string | null,
    *   resolveParentContext?: (task: any) => Promise<Record<string, any>>,
+   *   provider?: string,
    *   bin?: string,
    *   workdir?: string,
    *   extraArgs?: string[],
@@ -133,6 +134,7 @@ export class AgentSessionManager {
     sessionDb = null,
     sessionDbPath = null,
     resolveParentContext = async () => ({}),
+    provider = AGENT_CONFIG.provider,
     bin = AGENT_CONFIG.bin,
     workdir = AGENT_CONFIG.workdir,
     extraArgs = AGENT_CONFIG.extraArgs,
@@ -151,6 +153,7 @@ export class AgentSessionManager {
     }
 
     this.resolveParentContext = resolveParentContext;
+    this.provider = provider;
     this.bin = bin;
     this.workdir = workdir;
     this.extraArgs = extraArgs;
@@ -399,6 +402,8 @@ export class AgentSessionManager {
       resume: canResume,
       prompt,
       extraArgs: this.extraArgs,
+      bin: this.bin,
+      provider: this.provider,
     });
 
     const banner = `\r\n\x1b[1;36m━━━ Agent · ${task.key || `TSK-${taskId}`} · ${stage.replaceAll('_', ' ').toUpperCase()} ${canResume ? '(resumed)' : '(new session)'} ━━━\x1b[0m\r\n`;

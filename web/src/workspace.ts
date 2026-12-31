@@ -7,6 +7,7 @@ import type {
   ExpandedTileState,
   FieldOption,
   FilterState,
+  OptionField,
   SourceMetadata,
   TreeResponse,
   ViewMode,
@@ -289,7 +290,7 @@ export function createWorkspaceController({
     source: null,
     filters: { ...EMPTY_FILTERS },
     hasFilters: false,
-    fieldOptions: { assignee: [], team: [], iteration: [] },
+    fieldOptions: { assignee: [], team: [], iteration: [], status: [], priority: [], labels: [] },
     loading: true,
     refreshing: false,
     loadError: null,
@@ -374,9 +375,13 @@ export function createWorkspaceController({
     }
   }
 
-  async function loadFieldOptions(field: 'assignee' | 'team' | 'iteration', query = '') {
+  async function loadFieldOptions(
+    field: OptionField,
+    query = '',
+    options?: { kind?: WorkItemKind | string; id?: number | string }
+  ) {
     try {
-      const list = await transport.fetchOptions(field, query);
+      const list = await transport.fetchOptions(field, query, options);
       setState({ fieldOptions: { ...state.fieldOptions, [field]: list } });
     } catch {
       // Keep typing responsive if option lookup fails
@@ -398,6 +403,8 @@ export function createWorkspaceController({
     void loadFieldOptions('assignee');
     void loadFieldOptions('team');
     void loadFieldOptions('iteration');
+    void loadFieldOptions('priority');
+    void loadFieldOptions('labels');
     return () => {
       if (searchTimer !== null) {
         clearTimeout(searchTimer);
