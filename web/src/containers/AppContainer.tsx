@@ -71,6 +71,8 @@ export function AppContainer() {
       void controller.loadFieldOptions('assignee', '');
       void controller.loadFieldOptions('team', '');
       void controller.loadFieldOptions('iteration', '');
+      void controller.loadFieldOptions('priority', '');
+      void controller.loadFieldOptions('labels', '');
     },
     [controller, showToast, workspace.selectedFeatureId, workspace.tree.features]
   );
@@ -255,6 +257,7 @@ export function AppContainer() {
 
       <Toolbar
         stats={workspace.tree.stats}
+        fieldOptions={workspace.fieldOptions}
         filters={workspace.filters}
         hasFilters={workspace.hasFilters}
         searchInputRef={searchInputRef}

@@ -1,9 +1,18 @@
 import type { RefObject } from 'react';
 import { ALL_FILTER_STATUSES, URGENCY_OPTIONS } from '../logic/constants';
-import type { FilterState, WorkspaceStats } from '../types/domain';
+import type { FieldOption, FilterState, WorkspaceStats } from '../types/domain';
+
+function mergeFilterValues(statsValues: string[] = [], optionValues: FieldOption[] = []): string[] {
+  const seen = new Set<string>(statsValues);
+  for (const opt of optionValues) {
+    if (opt.value) seen.add(opt.value);
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
 
 interface ToolbarProps {
   stats: WorkspaceStats | null;
+  fieldOptions?: Record<string, FieldOption[]>;
   filters: FilterState;
   hasFilters: boolean;
   searchInputRef: RefObject<HTMLInputElement | null>;
@@ -13,16 +22,17 @@ interface ToolbarProps {
 
 export function Toolbar({
   stats,
+  fieldOptions,
   filters,
   hasFilters,
   searchInputRef,
   onFilterChange,
   onClearFilters,
 }: ToolbarProps) {
-  const iterations = stats?.iterations ?? [];
-  const teams = stats?.teams ?? [];
-  const assignees = stats?.assignees ?? [];
-  const labels = stats?.labels ?? [];
+  const iterations = mergeFilterValues(stats?.iterations, fieldOptions?.iteration);
+  const teams = mergeFilterValues(stats?.teams, fieldOptions?.team);
+  const assignees = mergeFilterValues(stats?.assignees, fieldOptions?.assignee);
+  const labels = mergeFilterValues(stats?.labels, fieldOptions?.labels);
 
   return (
     <section className="toolbar" aria-label="Filters and summary">

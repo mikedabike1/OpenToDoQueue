@@ -122,6 +122,31 @@ export class LocalSqliteAdapter extends SourceOfTruthAdapter {
       );
     }
 
+    if (field === 'labels') {
+      const rows = this.db
+        .prepare(
+          `SELECT labels FROM features WHERE labels IS NOT NULL AND TRIM(labels) NOT IN ('', '[]')
+           UNION ALL
+           SELECT labels FROM pbis WHERE labels IS NOT NULL AND TRIM(labels) NOT IN ('', '[]')
+           UNION ALL
+           SELECT labels FROM tasks WHERE labels IS NOT NULL AND TRIM(labels) NOT IN ('', '[]')`
+        )
+        .all();
+      const unique = new Set();
+      for (const row of rows) {
+        for (const label of parseLabels(row.labels)) {
+          unique.add(label);
+        }
+      }
+      const sorted = [...unique].sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: 'base' })
+      );
+      return filterOptionsByQuery(
+        sorted.map((value) => ({ value, label: value })),
+        query
+      );
+    }
+
     throw unsupportedOptionsFieldError(field);
   }
 

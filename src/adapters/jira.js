@@ -609,7 +609,38 @@ export class JiraAdapter extends SourceOfTruthAdapter {
   }
 
   async searchStatusOptions(query, kind, id) {
-    if (!id) return getStaticStatusOptions(kind, query);
+    if (!id) {
+      const projectStatuses = await this.request(
+        `/rest/api/3/project/${encodeURIComponent(this.config.projectKey)}/statuses`
+      ).catch(() => null);
+      if (Array.isArray(projectStatuses) && projectStatuses.length > 0) {
+        const targetIssueType = kind ? this.resolveIssueTypeName(kind).toLowerCase() : '';
+        const matchingGroups = targetIssueType
+          ? projectStatuses.filter((g) => (g?.name ?? '').toLowerCase() === targetIssueType)
+          : projectStatuses;
+        const groups = matchingGroups.length > 0 ? matchingGroups : projectStatuses;
+        const byValue = new Map();
+        for (const opt of getStaticStatusOptions(kind)) {
+          byValue.set(opt.value, opt);
+        }
+        for (const group of groups) {
+          for (const st of group?.statuses ?? []) {
+            if (!st?.name) continue;
+            const value = normalizeStatusFromJira(st, kind || 'task');
+            if (!byValue.has(value)) {
+              byValue.set(value, {
+                value,
+                label: st.name,
+                id: st.id,
+                meta: st.statusCategory?.name ?? undefined,
+              });
+            }
+          }
+        }
+        return filterOptionsByQuery([...byValue.values()], query);
+      }
+      return getStaticStatusOptions(kind, query);
+    }
     const res = await this.request(`/rest/api/3/issue/${encodeURIComponent(id)}/transitions`);
     const transitions = res?.transitions ?? [];
     return filterOptionsByQuery(
@@ -623,6 +654,64 @@ export class JiraAdapter extends SourceOfTruthAdapter {
     );
   }
 
+  async searchPriorityOptions(query) {
+    const priorities = await this.request('/rest/api/3/priority').catch(() => null);
+    if (Array.isArray(priorities) && priorities.length > 0) {
+      const byValue = new Map();
+      for (const p of priorities) {
+        if (!p?.name) continue;
+        const value = normalizePriorityFromJira(p);
+        if (!byValue.has(value)) {
+          byValue.set(value, {
+            value,
+            label: p.name,
+            id: p.id,
+            meta: p.description || undefined,
+          });
+        }
+      }
+      if (byValue.size > 0) {
+        return filterOptionsByQuery([...byValue.values()], query);
+      }
+    }
+    return getPriorityOptions(query);
+  }
+
+  async searchLabelOptions(query) {
+    const unique = new Set();
+    let startAt = 0;
+    const maxResults = 100;
+    while (true) {
+      const page = await this.request(
+        `/rest/api/3/label?startAt=${startAt}&maxResults=${maxResults}`
+      ).catch(() => null);
+      const values = Array.isArray(page?.values) ? page.values : null;
+      if (!values) break;
+      for (const label of values) {
+        if (label) unique.add(String(label));
+      }
+      if (page?.isLast !== false || values.length < maxResults || unique.size >= 500) break;
+      startAt += values.length;
+    }
+
+    if (unique.size === 0) {
+      const issues = await this.fetchProjectIssues();
+      for (const issue of issues) {
+        for (const label of parseLabels(issue?.fields?.labels)) {
+          unique.add(label);
+        }
+      }
+    }
+
+    const sorted = [...unique].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: 'base' })
+    );
+    return filterOptionsByQuery(
+      sorted.map((value) => ({ value, label: value })),
+      query
+    );
+  }
+
   /** @param {{ field?: string, query?: string, kind?: string, id?: string }} [params] */
   async searchOptions({ field, query = '', kind = '', id = '' } = {}) {
     const handlers = {
@@ -630,7 +719,8 @@ export class JiraAdapter extends SourceOfTruthAdapter {
       iteration: () => this.searchIterationOptions(query),
       team: () => this.searchTeamOptions(query),
       status: () => this.searchStatusOptions(query, kind, id),
-      priority: () => getPriorityOptions(query),
+      priority: () => this.searchPriorityOptions(query),
+      labels: () => this.searchLabelOptions(query),
     };
     const handler = handlers[field];
     if (!handler) throw unsupportedOptionsFieldError(field);

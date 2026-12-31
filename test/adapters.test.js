@@ -334,6 +334,32 @@ describe('Source of Truth Adapters', () => {
           transitions: [{ id: '1', name: 'Move to QA', to: { name: 'In Review' } }],
         });
       }
+      if (url.includes('/rest/api/3/label')) {
+        return jsonResponse({ values: ['backend', 'frontend', 'urgent'], isLast: true });
+      }
+      if (url.includes('/rest/api/3/priority')) {
+        return jsonResponse([
+          { id: '1', name: 'Highest' },
+          { id: '2', name: 'High' },
+          { id: '3', name: 'Medium' },
+          { id: '4', name: 'Low' },
+        ]);
+      }
+      if (url.includes('/rest/api/3/project/PH/statuses')) {
+        return jsonResponse([
+          {
+            name: 'Task',
+            statuses: [
+              { id: '10', name: 'To Do', statusCategory: { key: 'new', name: 'To Do' } },
+              {
+                id: '11',
+                name: 'Blocked',
+                statusCategory: { key: 'indeterminate', name: 'In Progress' },
+              },
+            ],
+          },
+        ]);
+      }
       return jsonResponse({ issues: [] });
     };
 
@@ -393,7 +419,7 @@ describe('Source of Truth Adapters', () => {
     const priorityOpts = await adapter.searchOptions({ field: 'priority', query: 'hi' });
     assert.deepEqual(
       priorityOpts.map((o) => o.value),
-      ['high']
+      ['critical', 'high']
     );
 
     const assigneeOpts = await adapter.searchOptions({ field: 'assignee', query: 'al' });
@@ -401,6 +427,12 @@ describe('Source of Truth Adapters', () => {
 
     const teamOpts = await adapter.searchOptions({ field: 'team' });
     assert.deepEqual(teamOpts, []);
+
+    const labelOpts = await adapter.searchOptions({ field: 'labels', query: 'end' });
+    assert.deepEqual(
+      labelOpts.map((o) => o.value),
+      ['backend', 'frontend']
+    );
 
     await assert.rejects(
       () => adapter.searchOptions({ field: 'invalid' }),
@@ -424,6 +456,8 @@ describe('Source of Truth Adapters', () => {
           { name: 'team::Platform' },
           { name: 'team::Web' },
           { name: 'type::task' },
+          { name: 'backend', description: 'API work' },
+          { name: 'urgent' },
         ]);
       }
       return jsonResponse({ iid: 1, labels: [] });
@@ -481,6 +515,12 @@ describe('Source of Truth Adapters', () => {
     assert.deepEqual(
       priorityOpts.map((o) => o.value),
       ['critical']
+    );
+
+    const labelOpts = await adapter.searchOptions({ field: 'labels', query: 'back' });
+    assert.deepEqual(
+      labelOpts.map((o) => o.value),
+      ['backend']
     );
 
     await assert.rejects(

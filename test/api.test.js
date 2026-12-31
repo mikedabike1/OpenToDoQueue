@@ -181,6 +181,14 @@ describe('Project Harness REST API', () => {
       ['Sprint 1', 'Sprint 2']
     );
 
+    await req('PATCH', `/api/tasks/${taskId}`, { labels: ['backend', 'urgent'] });
+    const labelOpts = await req('GET', '/api/options?field=labels&q=back');
+    assert.equal(labelOpts.status, 200);
+    assert.deepEqual(
+      labelOpts.json.options.map((o) => o.value),
+      ['backend']
+    );
+
     const badOpts = await req('GET', '/api/options?field=unknown');
     assert.equal(badOpts.status, 400);
     assert.ok(Array.isArray(badOpts.json.details?.validOptions));

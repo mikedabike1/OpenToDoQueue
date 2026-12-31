@@ -9,7 +9,14 @@ import { ValidationError, parseRefId } from './validation.js';
 
 export const WORK_ITEM_KINDS = ['feature', 'pbi', 'task'];
 
-export const ALLOWED_OPTION_FIELDS = ['assignee', 'team', 'iteration', 'status', 'priority'];
+export const ALLOWED_OPTION_FIELDS = [
+  'assignee',
+  'team',
+  'iteration',
+  'status',
+  'priority',
+  'labels',
+];
 
 export const UNIFIED_WORK_ITEM_FIELDS = [
   'title',

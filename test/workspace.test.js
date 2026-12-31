@@ -309,4 +309,33 @@ describe('Workspace Controller', () => {
       ['100', '101']
     );
   });
+
+  it('loads fieldOptions for labels and priority', async () => {
+    const fake = createFakeTransport();
+    const controller = createWorkspaceController({
+      transport: {
+        ...fake.transport,
+        fetchOptions: async (field, query = '') => {
+          if (field === 'labels') {
+            return [{ value: 'security', label: 'security' }].filter((o) =>
+              o.value.includes(query)
+            );
+          }
+          if (field === 'priority') {
+            return [{ value: 'high', label: 'High' }];
+          }
+          return [];
+        },
+      },
+    });
+
+    await controller.loadFieldOptions('labels', 'sec');
+    await controller.loadFieldOptions('priority');
+    assert.deepEqual(controller.getSnapshot().fieldOptions.labels, [
+      { value: 'security', label: 'security' },
+    ]);
+    assert.deepEqual(controller.getSnapshot().fieldOptions.priority, [
+      { value: 'high', label: 'High' },
+    ]);
+  });
 });

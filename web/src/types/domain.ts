@@ -155,6 +155,8 @@ export interface DrawerState {
   defaults?: Record<string, string | number | null>;
 }
 
+export type OptionField = 'assignee' | 'team' | 'iteration' | 'status' | 'priority' | 'labels';
+
 export interface FieldOption {
   value: string;
   label: string;

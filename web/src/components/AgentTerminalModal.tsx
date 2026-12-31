@@ -9,6 +9,7 @@ import type {
   AgentSessionSummary,
   Feature,
   FieldOption,
+  OptionField,
   TaskStatus,
   TaskWithContext,
 } from '../types/domain';
@@ -26,7 +27,7 @@ interface AgentTerminalModalProps {
     kind: 'feature' | 'pbi' | 'task',
     key: string
   ) => Promise<FieldOption[]>;
-  onOptionQuery: (field: 'assignee' | 'team' | 'iteration', query: string) => void;
+  onOptionQuery: (field: OptionField, query: string) => void;
   onStatusChange: (status: AnyStatus) => void;
   onSaveDetails: (payload: Record<string, unknown>) => Promise<void>;
   onDeleteTask: () => Promise<void>;
