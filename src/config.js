@@ -75,7 +75,7 @@ export const STATUS_LABELS = {
 
 const agentWorkdir = process.env.AGENT_WORKDIR ?? process.env.CLAUDE_WORKDIR;
 const rawAgentProvider = (process.env.AGENT_PROVIDER ?? '').trim().toLowerCase();
-const defaultAgentBin = rawAgentProvider === 'gemini' ? 'gemini' : 'claude';
+const defaultAgentBin = rawAgentProvider === 'claude' ? 'claude' : 'gemini';
 
 export const AGENT_CONFIG = {
   provider: rawAgentProvider,

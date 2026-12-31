@@ -82,7 +82,13 @@ export function resolveAgentProvider({ bin = '', provider = '' } = {}) {
     return normalized;
   }
   const base = path.basename(String(bin ?? '')).toLowerCase();
-  return base.includes('gemini') ? 'gemini' : 'claude';
+  return base.includes('claude') ? 'claude' : 'gemini';
+}
+
+function buildModeArgs(flag, stage, resume) {
+  if (stage === 'in_planning') return [flag, 'plan'];
+  if (resume) return [flag, 'default'];
+  return [];
 }
 
 /**
@@ -100,23 +106,12 @@ export function buildAgentCliArgs({
   const resolvedProvider = resolveAgentProvider({ bin, provider });
 
   if (resolvedProvider === 'gemini') {
-    const modeArgs =
-      stage === 'in_planning'
-        ? ['--approval-mode', 'plan']
-        : resume
-          ? ['--approval-mode', 'default']
-          : [];
+    const modeArgs = buildModeArgs('--approval-mode', stage, resume);
     const sessionArgs = resume ? ['--resume', 'latest'] : [];
     return [...sessionArgs, ...modeArgs, ...extraArgs, '--prompt-interactive', prompt];
   }
 
-  const modeArgs =
-    stage === 'in_planning'
-      ? ['--permission-mode', 'plan']
-      : resume
-        ? ['--permission-mode', 'default']
-        : [];
-
+  const modeArgs = buildModeArgs('--permission-mode', stage, resume);
   const sessionArgs = resume ? ['--resume', sessionName] : ['--name', sessionName];
   return [...sessionArgs, ...modeArgs, ...extraArgs, prompt];
 }

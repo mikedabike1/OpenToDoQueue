@@ -65,8 +65,8 @@ Open **http://127.0.0.1:3000** in your browser.
 | `HOST`            | `127.0.0.1`                                    | Host interface to bind                                                                  |
 | `SOURCE_OF_TRUTH` | `local`                                        | Active adapter: `local`, `jira`, or `gitlab`                                            |
 | `DB_PATH`         | `data/project-harness.db`                      | SQLite file path (when `SOURCE_OF_TRUTH=local`)                                         |
-| `AGENT_PROVIDER`  | auto (`claude`/`gemini`)                       | Explicit agent CLI flag format (`claude` or `gemini`; auto-detected from `AGENT_BIN`)   |
-| `AGENT_BIN`       | `claude` (`gemini` if `AGENT_PROVIDER=gemini`) | Local coding agent CLI binary invoked for Task Board sessions (also reads `CLAUDE_BIN`) |
+| `AGENT_PROVIDER`  | auto (`gemini` default)                        | Explicit agent CLI flag format (`gemini` or `claude`; auto-detected from `AGENT_BIN`)   |
+| `AGENT_BIN`       | `gemini` (`claude` if `AGENT_PROVIDER=claude`) | Local coding agent CLI binary invoked for Task Board sessions (also reads `CLAUDE_BIN`) |
 | `AGENT_WORKDIR`   | repo root                                      | Working directory for spawned agent PTY sessions (also reads `CLAUDE_WORKDIR`)          |
 | `AGENT_ARGS`      | `""`                                           | Optional extra CLI flags appended when launching the agent (also reads `CLAUDE_ARGS`)   |
 
