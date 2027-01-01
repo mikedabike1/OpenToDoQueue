@@ -14,11 +14,13 @@ import {
 } from '../src/agent/detector.js';
 import {
   buildAgentCliArgs,
+  buildAgentLaunchSpec,
   buildStagePrompt,
   isAgentStage,
   sanitizeSessionName,
 } from '../src/agent/prompts.js';
-import { AgentSessionManager } from '../src/agent/session-manager.js';
+import { AgentSessionManager, resolveAgentHome } from '../src/agent/session-manager.js';
+import { resolveAgentProvider } from '../src/config.js';
 import { migrate } from '../src/db.js';
 import { createAppServer } from '../src/server.js';
 
@@ -70,7 +72,7 @@ if log_path:
 
 joined = " ".join(sys.argv[1:])
 
-if "MISSING_RESUME_TEST" in joined and "--resume" in sys.argv:
+if "MISSING_RESUME_TEST" in joined and ("--resume" in sys.argv or "-c" in sys.argv):
     sys.stdout.write("No conversation found with session ID: stale\\r\\n")
     sys.stdout.flush()
     sys.exit(1)
@@ -227,6 +229,21 @@ sys.exit(0)
 
     assert.equal(detectIdleSignal('   '), null);
     assert.equal(isMissingResumedSession('No conversation found with session ID: abc'), true);
+    assert.equal(isMissingResumedSession('No previous sessions found for this project.'), true);
+    assert.equal(detectImmediateSignal('Please set an Auth method in settings')?.state, 'error');
+    assert.equal(detectImmediateSignal('Allow Gemini to run tests? [y/n]')?.state, 'needs_input');
+    assert.equal(
+      detectImmediateSignal('Allow Antigravity to run tests? [y/n]')?.state,
+      'needs_input'
+    );
+
+    assert.equal(resolveAgentProvider(undefined, undefined), 'antigravity');
+    assert.equal(resolveAgentProvider(undefined, '/usr/local/bin/agy'), 'antigravity');
+    assert.equal(resolveAgentProvider(undefined, '/usr/local/bin/gemini'), 'gemini');
+    assert.equal(resolveAgentProvider(undefined, '/usr/local/bin/claude'), 'claude');
+    assert.equal(resolveAgentProvider('agy', '/custom/bin'), 'antigravity');
+    assert.equal(resolveAgentProvider('claude', '/custom/bin'), 'claude');
+    assert.equal(resolveAgentProvider('gemini', '/custom/claude'), 'gemini');
 
     const prompt = buildStagePrompt(
       { id: 5, key: 'TSK-5', title: 'Add board', description: 'Details', priority: 'high' },
@@ -246,27 +263,101 @@ sys.exit(0)
     assert.match(prompt, /PBI-2/);
     assert.match(prompt, /In Planning/);
 
-    const freshArgs = buildAgentCliArgs({
+    // Default provider: Antigravity CLI (`agy`)
+    const agyFreshArgs = buildAgentCliArgs({
       stage: 'in_planning',
       sessionName: 'ph-TSK-5',
       resume: false,
       prompt: 'go',
     });
-    assert.deepEqual(freshArgs, ['--name', 'ph-TSK-5', '--permission-mode', 'plan', 'go']);
+    assert.deepEqual(agyFreshArgs, ['--mode', 'plan', '-i', 'go']);
 
-    const resumedArgs = buildAgentCliArgs({
+    const agyResumedArgs = buildAgentCliArgs({
       stage: 'implementation',
       sessionName: 'ph-TSK-5',
       resume: true,
       prompt: 'implement',
     });
-    assert.deepEqual(resumedArgs, [
+    assert.deepEqual(agyResumedArgs, ['-c', '--mode', 'default', '-i', 'implement']);
+
+    const agySpec = buildAgentLaunchSpec({
+      stage: 'in_planning',
+      sessionName: 'ph-TSK-5',
+      resume: false,
+      prompt: 'go',
+    });
+    assert.equal(agySpec.env.FORCE_COLOR, '1');
+    assert.equal(agySpec.env.CLAUDE_CODE_FORCE_SESSION_PERSISTENCE, undefined);
+
+    // Optional provider: legacy Gemini CLI
+    const geminiFreshArgs = buildAgentCliArgs({
+      provider: 'gemini',
+      stage: 'in_planning',
+      sessionName: 'ph-TSK-5',
+      resume: false,
+      prompt: 'go',
+    });
+    assert.deepEqual(geminiFreshArgs, ['--approval-mode', 'plan', '-i', 'go']);
+
+    const geminiResumedArgs = buildAgentCliArgs({
+      provider: 'gemini',
+      stage: 'implementation',
+      sessionName: 'ph-TSK-5',
+      resume: true,
+      prompt: 'implement',
+    });
+    assert.deepEqual(geminiResumedArgs, [
+      '--resume',
+      'latest',
+      '--approval-mode',
+      'default',
+      '-i',
+      'implement',
+    ]);
+
+    const geminiSpec = buildAgentLaunchSpec({
+      provider: 'gemini',
+      stage: 'in_planning',
+      sessionName: 'ph-TSK-5',
+      resume: false,
+      prompt: 'go',
+    });
+    assert.equal(geminiSpec.env.FORCE_COLOR, '1');
+    assert.equal(geminiSpec.env.CLAUDE_CODE_FORCE_SESSION_PERSISTENCE, undefined);
+
+    // Optional provider: Claude Code
+    const claudeFreshArgs = buildAgentCliArgs({
+      provider: 'claude',
+      stage: 'in_planning',
+      sessionName: 'ph-TSK-5',
+      resume: false,
+      prompt: 'go',
+    });
+    assert.deepEqual(claudeFreshArgs, ['--name', 'ph-TSK-5', '--permission-mode', 'plan', 'go']);
+
+    const claudeResumedArgs = buildAgentCliArgs({
+      provider: 'claude',
+      stage: 'implementation',
+      sessionName: 'ph-TSK-5',
+      resume: true,
+      prompt: 'implement',
+    });
+    assert.deepEqual(claudeResumedArgs, [
       '--resume',
       'ph-TSK-5',
       '--permission-mode',
       'default',
       'implement',
     ]);
+
+    const claudeSpec = buildAgentLaunchSpec({
+      provider: 'claude',
+      stage: 'in_planning',
+      sessionName: 'ph-TSK-5',
+      resume: false,
+      prompt: 'go',
+    });
+    assert.equal(claudeSpec.env.CLAUDE_CODE_FORCE_SESSION_PERSISTENCE, '1');
   });
 
   it('starts a PTY session on In Planning, completes (green), and resumes with --resume across Implementation and Ready for Review', async () => {
@@ -320,7 +411,7 @@ sys.exit(0)
     });
     assert.equal(completedReview.session.sessionName, sessionName);
 
-    // Verify PTY isatty=True and --name -> --resume CLI flags in recorded invocations
+    // Verify PTY isatty=True and Antigravity default flags (--mode, -i, -c)
     const logs = fs
       .readFileSync(argsLogPath, 'utf8')
       .trim()
@@ -328,10 +419,12 @@ sys.exit(0)
       .map((line) => JSON.parse(line));
     assert.ok(logs.length >= 3);
     assert.equal(logs[0].isatty, true);
-    assert.ok(logs[0].argv.includes('--name'));
-    assert.ok(logs[1].argv.includes('--resume'));
-    assert.ok(logs[1].argv.includes(sessionName));
-    assert.ok(logs[2].argv.includes('--resume'));
+    assert.ok(logs[0].argv.includes('--mode'));
+    assert.ok(logs[0].argv.includes('plan'));
+    assert.ok(logs[0].argv.includes('-i'));
+    assert.ok(!logs[0].argv.includes('--name'));
+    assert.ok(logs[1].argv.includes('-c'));
+    assert.ok(logs[2].argv.includes('-c'));
   });
 
   it('transitions to needs_input (yellow) on permission prompt, accepts terminal input, and completes (green)', async () => {
@@ -559,12 +652,42 @@ function createFakePtyFactory() {
 }
 
 describe('AgentSessionManager in-process coordinator', () => {
-  it('persists --resume metadata independently of Work Item adapter DB', () => {
+  it('persists resume metadata independently of Work Item adapter DB (Antigravity default)', () => {
     const sharedSessionDb = new DatabaseSync(':memory:');
     try {
       const ptyA = createFakePtyFactory();
       const mgrA = new AgentSessionManager({ sessionDb: sharedSessionDb, spawnPty: ptyA.spawnPty });
       const task = { id: 'PH-42', key: 'PH-42', title: 'Jira Task', status: 'in_planning' };
+
+      mgrA.startSession(task, { stage: 'in_planning' });
+      assert.ok(ptyA.launches[0].spec.args.includes('--mode'));
+      assert.ok(ptyA.launches[0].spec.args.includes('-i'));
+      assert.equal(ptyA.launches[0].spec.env.CLAUDE_CODE_FORCE_SESSION_PERSISTENCE, undefined);
+      ptyA.launches[0].handle.exit(0);
+      mgrA.shutdown();
+
+      // Simulate server restart against the same independent session store
+      const ptyB = createFakePtyFactory();
+      const mgrB = new AgentSessionManager({ sessionDb: sharedSessionDb, spawnPty: ptyB.spawnPty });
+      mgrB.startSession(task, { stage: 'implementation' });
+      assert.ok(ptyB.launches[0].spec.args.includes('-c'));
+      mgrB.shutdown();
+    } finally {
+      sharedSessionDb.close();
+    }
+  });
+
+  it('supports explicit Claude provider with --name, --resume <sessionName>, and persistence env', () => {
+    const sharedSessionDb = new DatabaseSync(':memory:');
+    try {
+      const ptyA = createFakePtyFactory();
+      const mgrA = new AgentSessionManager({
+        sessionDb: sharedSessionDb,
+        provider: 'claude',
+        bin: 'claude',
+        spawnPty: ptyA.spawnPty,
+      });
+      const task = { id: 'PH-43', key: 'PH-43', title: 'Claude Task', status: 'in_planning' };
 
       const s1 = mgrA.startSession(task, { stage: 'in_planning' });
       assert.ok(ptyA.launches[0].spec.args.includes('--name'));
@@ -572,9 +695,13 @@ describe('AgentSessionManager in-process coordinator', () => {
       ptyA.launches[0].handle.exit(0);
       mgrA.shutdown();
 
-      // Simulate server restart against the same independent session store
       const ptyB = createFakePtyFactory();
-      const mgrB = new AgentSessionManager({ sessionDb: sharedSessionDb, spawnPty: ptyB.spawnPty });
+      const mgrB = new AgentSessionManager({
+        sessionDb: sharedSessionDb,
+        provider: 'claude',
+        bin: 'claude',
+        spawnPty: ptyB.spawnPty,
+      });
       mgrB.startSession(task, { stage: 'implementation' });
       assert.ok(ptyB.launches[0].spec.args.includes('--resume'));
       assert.equal(
@@ -628,7 +755,7 @@ describe('AgentSessionManager in-process coordinator', () => {
     }
   });
 
-  it('retries fresh with --name when --resume reports a missing session', () => {
+  it('retries fresh without -c when resuming reports a missing session', () => {
     const pty = createFakePtyFactory();
     const mgr = new AgentSessionManager({ sessionDbPath: ':memory:', spawnPty: pty.spawnPty });
     try {
@@ -636,19 +763,54 @@ describe('AgentSessionManager in-process coordinator', () => {
       mgr.startSession(task, { stage: 'in_planning' });
       pty.launches[0].handle.exit(0);
 
-      // Second start uses --resume
+      // Second start uses -c
       mgr.startSession(task, { stage: 'implementation' });
-      assert.ok(pty.launches[1].spec.args.includes('--resume'));
+      assert.ok(pty.launches[1].spec.args.includes('-c'));
 
-      // Simulate missing session on exit -> automatic fresh retry with --name
-      pty.launches[1].handle.emitStdout('No conversation found with session ID ph-TSK-7');
+      // Simulate missing session on exit -> automatic fresh retry without -c
+      pty.launches[1].handle.emitStdout('No previous sessions found for this project.');
       pty.launches[1].handle.exit(1);
 
       assert.equal(pty.launches.length, 3);
-      assert.ok(pty.launches[2].spec.args.includes('--name'));
+      assert.ok(!pty.launches[2].spec.args.includes('-c'));
     } finally {
       mgr.shutdown();
     }
+  });
+
+  it('resolves real OS home directory when a non-root process inherits HOME=/root', () => {
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '/root' },
+        () => 1000,
+        () => ({ homedir: '/home/app' })
+      ),
+      '/home/app'
+    );
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '' },
+        () => 1000,
+        () => ({ homedir: '/home/app' })
+      ),
+      '/home/app'
+    );
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '/root' },
+        () => 0,
+        () => ({ homedir: '/root' })
+      ),
+      '/root'
+    );
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '/home/custom' },
+        () => 1000,
+        () => ({ homedir: '/home/app' })
+      ),
+      '/home/custom'
+    );
   });
 
   it('closes only its own SSE streams on shutdown without affecting other instances', () => {

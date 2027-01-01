@@ -7,7 +7,17 @@ const ERROR_PATTERNS = [
   { pattern: /\[agent-error\]/i, reason: 'Agent failed to start or encountered an error.' },
   { pattern: /\bAPI Error:\s*([^\r\n]+)/i, reason: 'Agent API error.' },
   { pattern: /\bAuthentication (?:error|failed)/i, reason: 'Agent authentication failed.' },
-  { pattern: /\bInvalid API key\b/i, reason: 'Invalid Anthropic API key.' },
+  { pattern: /\bError authenticating\b/i, reason: 'Agent authentication failed.' },
+  { pattern: /\bUNAUTHENTICATED\b/i, reason: 'Agent authentication failed.' },
+  { pattern: /\bInvalid API key\b/i, reason: 'Invalid API key.' },
+  {
+    pattern: /\bGEMINI_API_KEY\b.*(?:not set|missing|invalid)/i,
+    reason: 'Gemini API key is missing or invalid.',
+  },
+  {
+    pattern: /\bPlease set an Auth method\b/i,
+    reason: 'Gemini CLI is not authenticated. Run `gemini` interactively on the host to sign in.',
+  },
   { pattern: /\bCredit balance is too low\b/i, reason: 'Anthropic credit balance is too low.' },
   { pattern: /\bNot logged in\b/i, reason: 'Agent CLI is not logged in.' },
   { pattern: /\bUnhandledPromiseRejection\b/i, reason: 'Unhandled runtime exception in session.' },
@@ -21,7 +31,10 @@ const NEEDS_INPUT_PATTERNS = [
     reason: 'Waiting for tool permission approval.',
   },
   { pattern: /Would you like to proceed/i, reason: 'Waiting for plan or action approval.' },
-  { pattern: /Allow Claude to\b/i, reason: 'Waiting for permission approval.' },
+  {
+    pattern: /Allow (?:Claude|Gemini|Antigravity) to\b/i,
+    reason: 'Waiting for permission approval.',
+  },
   { pattern: /Yes,\s*and don't ask again/i, reason: 'Waiting for permission selection.' },
   { pattern: /Yes,\s*allow/i, reason: 'Waiting for permission selection.' },
   { pattern: /\bApprove plan\b/i, reason: 'Waiting for plan approval.' },
@@ -35,14 +48,16 @@ const NEEDS_INPUT_PATTERNS = [
     reason: 'Waiting for user feedback or permission.',
   },
   {
-    pattern: /\bwaiting for (?:your )?(?:input|feedback|permission|approval|confirmation)\b/i,
+    pattern:
+      /\bwaiting for (?:your )?(?:input|feedback|permission|approval|confirmation|user confirmation)\b/i,
     reason: 'Waiting for user input.',
   },
   { pattern: /\[(?:y\/n|Y\/n|y\/N)\]/, reason: 'Waiting for yes/no confirmation.' },
   { pattern: /\((?:y\/n|Y\/n|y\/N)\)/, reason: 'Waiting for yes/no confirmation.' },
 ];
 
-const MISSING_SESSION_REGEX = /No conversation found with session ID/i;
+const MISSING_SESSION_REGEX =
+  /(?:No conversation found with session ID|No previous sessions found|No session found|Invalid session identifier)/i;
 
 const IGNORED_IDLE_LINE_PREFIXES = ['? for shortcuts', 'esc to interrupt', 'ctrl+'];
 

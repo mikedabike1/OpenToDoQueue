@@ -68,30 +68,65 @@ export function buildStagePrompt(task, stage, { resume = false, parentContext = 
 }
 
 /**
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: 'antigravity' | 'gemini' | 'claude' }} options
  */
-export function buildAgentCliArgs({ stage, sessionName, resume = false, prompt, extraArgs = [] }) {
-  const modeArgs =
-    stage === 'in_planning'
-      ? ['--permission-mode', 'plan']
-      : resume
-        ? ['--permission-mode', 'default']
-        : [];
+export function buildAgentCliArgs({
+  stage,
+  sessionName,
+  resume = false,
+  prompt,
+  extraArgs = [],
+  provider = 'antigravity',
+}) {
+  if (provider === 'claude') {
+    const modeArgs =
+      stage === 'in_planning'
+        ? ['--permission-mode', 'plan']
+        : resume
+          ? ['--permission-mode', 'default']
+          : [];
 
-  const sessionArgs = resume ? ['--resume', sessionName] : ['--name', sessionName];
-  return [...sessionArgs, ...modeArgs, ...extraArgs, prompt];
+    const sessionArgs = resume ? ['--resume', sessionName] : ['--name', sessionName];
+    return [...sessionArgs, ...modeArgs, ...extraArgs, prompt];
+  }
+
+  if (provider === 'gemini') {
+    // Legacy Gemini CLI (@google/gemini-cli) interactive mode.
+    const modeArgs =
+      stage === 'in_planning'
+        ? ['--approval-mode', 'plan']
+        : resume
+          ? ['--approval-mode', 'default']
+          : [];
+    const sessionArgs = resume ? ['--resume', 'latest'] : [];
+    return [...sessionArgs, ...modeArgs, ...extraArgs, '-i', prompt];
+  }
+
+  // Antigravity CLI (`agy`) interactive mode using pre-cached OAuth credentials (~/.gemini/antigravity-cli/).
+  const modeArgs =
+    stage === 'in_planning' ? ['--mode', 'plan'] : resume ? ['--mode', 'default'] : [];
+  const sessionArgs = resume ? ['-c'] : [];
+  return [...sessionArgs, ...modeArgs, ...extraArgs, '-i', prompt];
 }
 
 /**
  * Cohesive internal CLI launch specification (args + env vars).
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: 'antigravity' | 'gemini' | 'claude' }} options
  */
 export function buildAgentLaunchSpec(options) {
+  const provider = options.provider ?? 'antigravity';
+  const env =
+    provider === 'claude'
+      ? {
+          CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
+          FORCE_COLOR: '1',
+        }
+      : {
+          FORCE_COLOR: '1',
+        };
+
   return {
-    args: buildAgentCliArgs(options),
-    env: {
-      CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
-      FORCE_COLOR: '1',
-    },
+    args: buildAgentCliArgs({ ...options, provider }),
+    env,
   };
 }

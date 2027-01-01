@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { AGENT_CONFIG } from '../config.js';
+import { AGENT_CONFIG, resolveAgentProvider } from '../config.js';
 import { nowIso } from '../db.js';
 import { detectIdleSignal, detectImmediateSignal, isMissingResumedSession } from './detector.js';
 import {
@@ -49,12 +50,44 @@ function trimTail(text, maxLen) {
   return text.length > maxLen ? text.slice(text.length - maxLen) : text;
 }
 
+/**
+ * Resolves the HOME directory for spawned agent CLI processes.
+ * When a non-root process (e.g. under supervisord) inherits HOME=/root or has no HOME,
+ * falls back to the OS user's real home directory from /etc/passwd.
+ *
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {() => number | undefined} [getUid]
+ * @param {() => { homedir: string }} [getUserInfo]
+ * @returns {string | undefined}
+ */
+export function resolveAgentHome(
+  env = process.env,
+  getUid = typeof process.getuid === 'function' ? () => process.getuid?.() : () => undefined,
+  getUserInfo = () => os.userInfo()
+) {
+  const currentHome = (env.HOME ?? '').trim();
+  const uid = getUid();
+  if (uid !== undefined && uid !== 0 && (!currentHome || currentHome === '/root')) {
+    try {
+      const realHome = getUserInfo().homedir;
+      if (realHome && realHome !== '/root') {
+        return realHome;
+      }
+    } catch {
+      // Fall back to existing HOME if passwd lookup fails.
+    }
+  }
+  return currentHome || undefined;
+}
+
 function defaultSpawnPty({ bin, args, cwd, cols = 120, rows = 36, env = {} }) {
+  const resolvedHome = resolveAgentHome(process.env);
   const child = spawn('python3', ['-u', PTY_BRIDGE_PATH, bin, ...args], {
     cwd,
     stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
+      ...(resolvedHome ? { HOME: resolvedHome } : {}),
       PTY_COLS: String(cols),
       PTY_ROWS: String(rows),
       ...env,
@@ -121,6 +154,7 @@ export class AgentSessionManager {
    *   sessionDb?: any,
    *   sessionDbPath?: string | null,
    *   resolveParentContext?: (task: any) => Promise<Record<string, any>>,
+   *   provider?: 'antigravity' | 'gemini' | 'claude',
    *   bin?: string,
    *   workdir?: string,
    *   extraArgs?: string[],
@@ -133,6 +167,7 @@ export class AgentSessionManager {
     sessionDb = null,
     sessionDbPath = null,
     resolveParentContext = async () => ({}),
+    provider = undefined,
     bin = AGENT_CONFIG.bin,
     workdir = AGENT_CONFIG.workdir,
     extraArgs = AGENT_CONFIG.extraArgs,
@@ -152,6 +187,11 @@ export class AgentSessionManager {
 
     this.resolveParentContext = resolveParentContext;
     this.bin = bin;
+    this.provider = provider
+      ? resolveAgentProvider(provider, bin)
+      : bin === AGENT_CONFIG.bin
+        ? AGENT_CONFIG.provider
+        : resolveAgentProvider(undefined, bin);
     this.workdir = workdir;
     this.extraArgs = extraArgs;
     this.idleMs = idleMs;
@@ -394,6 +434,7 @@ export class AgentSessionManager {
 
     const prompt = buildStagePrompt(task, stage, { resume: canResume, parentContext });
     const launchSpec = buildAgentLaunchSpec({
+      provider: this.provider,
       stage,
       sessionName,
       resume: canResume,
