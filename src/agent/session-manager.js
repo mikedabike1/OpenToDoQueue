@@ -121,7 +121,7 @@ export class AgentSessionManager {
    *   sessionDb?: any,
    *   sessionDbPath?: string | null,
    *   resolveParentContext?: (task: any) => Promise<Record<string, any>>,
-   *   provider?: string,
+   *   provider?: 'antigravity' | 'gemini' | 'claude',
    *   bin?: string,
    *   workdir?: string,
    *   extraArgs?: string[],

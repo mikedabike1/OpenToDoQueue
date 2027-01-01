@@ -60,18 +60,18 @@ Open **http://127.0.0.1:3000** in your browser.
 
 ### Common
 
-| Variable          | Default                   | Description                                                                                            |
-| ----------------- | ------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `PORT`            | `3000`                    | Port for the HTTP server                                                                               |
-| `HOST`            | `127.0.0.1`               | Host interface to bind                                                                                 |
-| `SOURCE_OF_TRUTH` | `local`                   | Active adapter: `local`, `jira`, or `gitlab`                                                           |
-| `DB_PATH`         | `data/project-harness.db` | SQLite file path (when `SOURCE_OF_TRUTH=local`)                                                        |
-| `AGENT_PROVIDER`  | `gemini`                  | Coding agent CLI provider: `gemini` (**default**) or `claude` (inferred from `AGENT_BIN` if omitted)   |
-| `AGENT_BIN`       | `gemini`                  | Local coding agent CLI binary invoked for Task Board sessions (also reads `GEMINI_BIN` / `CLAUDE_BIN`) |
-| `AGENT_WORKDIR`   | repo root                 | Working directory for spawned agent PTY sessions (also reads `GEMINI_WORKDIR` / `CLAUDE_WORKDIR`)      |
-| `AGENT_ARGS`      | `""`                      | Optional extra CLI flags appended when launching the agent (also reads `GEMINI_ARGS` / `CLAUDE_ARGS`)  |
+| Variable          | Default                   | Description                                                                                                          |
+| ----------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `PORT`            | `3000`                    | Port for the HTTP server                                                                                             |
+| `HOST`            | `127.0.0.1`               | Host interface to bind                                                                                               |
+| `SOURCE_OF_TRUTH` | `local`                   | Active adapter: `local`, `jira`, or `gitlab`                                                                         |
+| `DB_PATH`         | `data/project-harness.db` | SQLite file path (when `SOURCE_OF_TRUTH=local`)                                                                      |
+| `AGENT_PROVIDER`  | `antigravity`             | Coding agent CLI provider: `antigravity` (**default**), `gemini`, or `claude` (inferred from `AGENT_BIN` if omitted) |
+| `AGENT_BIN`       | `agy`                     | Local coding agent CLI binary invoked for Task Board sessions (also reads `AGY_BIN` / `GEMINI_BIN` / `CLAUDE_BIN`)   |
+| `AGENT_WORKDIR`   | repo root                 | Working directory for spawned agent PTY sessions (also reads `AGY_WORKDIR` / `GEMINI_WORKDIR` / `CLAUDE_WORKDIR`)    |
+| `AGENT_ARGS`      | `""`                      | Optional extra CLI flags appended when launching the agent (also reads `AGY_ARGS` / `GEMINI_ARGS` / `CLAUDE_ARGS`)   |
 
-Gemini CLI uses pre-cached Google OAuth credentials (`~/.gemini/`): run `gemini` interactively on the host once to sign in before starting Task Board sessions. Set `AGENT_PROVIDER=claude` (or `AGENT_BIN=claude`) to use Claude Code instead.
+Antigravity CLI (`agy`) uses pre-cached Google OAuth credentials (`~/.gemini/antigravity-cli/`): run `agy login` (or `agy`) interactively on the host once to sign in before starting Task Board sessions. Set `AGENT_PROVIDER=gemini` (or `AGENT_BIN=gemini`) for legacy Gemini CLI, or `AGENT_PROVIDER=claude` (or `AGENT_BIN=claude`) for Claude Code.
 
 ### Jira Adapter (`SOURCE_OF_TRUTH=jira`)
 

@@ -31,7 +31,10 @@ const NEEDS_INPUT_PATTERNS = [
     reason: 'Waiting for tool permission approval.',
   },
   { pattern: /Would you like to proceed/i, reason: 'Waiting for plan or action approval.' },
-  { pattern: /Allow (?:Claude|Gemini) to\b/i, reason: 'Waiting for permission approval.' },
+  {
+    pattern: /Allow (?:Claude|Gemini|Antigravity) to\b/i,
+    reason: 'Waiting for permission approval.',
+  },
   { pattern: /Yes,\s*and don't ask again/i, reason: 'Waiting for permission selection.' },
   { pattern: /Yes,\s*allow/i, reason: 'Waiting for permission selection.' },
   { pattern: /\bApprove plan\b/i, reason: 'Waiting for plan approval.' },

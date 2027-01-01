@@ -82,7 +82,8 @@ def main() -> int:
         except FileNotFoundError:
             msg = (
                 f"\x1b[1;31m[agent-error] Agent CLI binary '{cmd}' was not found on PATH.\x1b[0m\r\n"
-                f"\x1b[2mInstall a coding agent CLI (e.g. Gemini CLI: `npm install -g @google/gemini-cli`, "
+                f"\x1b[2mInstall a coding agent CLI (e.g. Antigravity CLI: `agy`, "
+                f"Gemini CLI: `npm install -g @google/gemini-cli`, "
                 f"or Claude Code: `npm install -g @anthropic-ai/claude-code`) "
                 f"or set AGENT_BIN to its executable path.\x1b[0m\r\n"
             )

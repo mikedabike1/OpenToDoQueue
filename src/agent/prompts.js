@@ -68,7 +68,7 @@ export function buildStagePrompt(task, stage, { resume = false, parentContext = 
 }
 
 /**
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: string }} options
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: 'antigravity' | 'gemini' | 'claude' }} options
  */
 export function buildAgentCliArgs({
   stage,
@@ -76,7 +76,7 @@ export function buildAgentCliArgs({
   resume = false,
   prompt,
   extraArgs = [],
-  provider = 'gemini',
+  provider = 'antigravity',
 }) {
   if (provider === 'claude') {
     const modeArgs =
@@ -90,23 +90,31 @@ export function buildAgentCliArgs({
     return [...sessionArgs, ...modeArgs, ...extraArgs, prompt];
   }
 
-  // Gemini CLI (@google/gemini-cli) interactive mode with pre-cached OAuth credentials (~/.gemini).
+  if (provider === 'gemini') {
+    // Legacy Gemini CLI (@google/gemini-cli) interactive mode.
+    const modeArgs =
+      stage === 'in_planning'
+        ? ['--approval-mode', 'plan']
+        : resume
+          ? ['--approval-mode', 'default']
+          : [];
+    const sessionArgs = resume ? ['--resume', 'latest'] : [];
+    return [...sessionArgs, ...modeArgs, ...extraArgs, '-i', prompt];
+  }
+
+  // Antigravity CLI (`agy`) interactive mode using pre-cached OAuth credentials (~/.gemini/antigravity-cli/).
   const modeArgs =
-    stage === 'in_planning'
-      ? ['--approval-mode', 'plan']
-      : resume
-        ? ['--approval-mode', 'default']
-        : [];
-  const sessionArgs = resume ? ['--resume', 'latest'] : [];
+    stage === 'in_planning' ? ['--mode', 'plan'] : resume ? ['--mode', 'default'] : [];
+  const sessionArgs = resume ? ['-c'] : [];
   return [...sessionArgs, ...modeArgs, ...extraArgs, '-i', prompt];
 }
 
 /**
  * Cohesive internal CLI launch specification (args + env vars).
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: string }} options
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: 'antigravity' | 'gemini' | 'claude' }} options
  */
 export function buildAgentLaunchSpec(options) {
-  const provider = options.provider ?? 'gemini';
+  const provider = options.provider ?? 'antigravity';
   const env =
     provider === 'claude'
       ? {
