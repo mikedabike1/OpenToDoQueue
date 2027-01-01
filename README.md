@@ -174,3 +174,53 @@ The `deploy-dev` job in `.github/workflows/ci.yml` runs on a `self-hosted` runne
 | `DEV_DEPLOY_GITHUB_REPO`     | `mikedabike1/OpenToDoQueue` | Default `GITHUB_REPO` written to `deploy-defaults.env` (CI uses `github.repository`)      |
 | `DEV_DEPLOY_GITHUB_TOKEN`    | —                           | Optional secret injected as `GITHUB_TOKEN` in `.env` (CI uses `secrets.DEV_GITHUB_TOKEN`) |
 | `DEV_DEPLOY_URL`             | `http://192.168.1.128:3000` | GitHub Actions `dev` environment URL (CI variable)                                        |
+
+## Agent CLI (`agy`) Setup in `app-host`
+
+`app-host` runs `node-app` and `python-app` as `user=app` (UID/GID `1000`). To make the Antigravity CLI (`agy`) available and persistently authenticated inside `app-host`:
+
+### 1. Mount the CLI binary and persistent auth directory
+
+On `<Host Server>`, create a host directory for persistent `agy` state (matching UID/GID `1000`):
+
+```bash
+mkdir -p /home/<user>/host-gemini
+chmod 700 /home/<user>/host-gemini
+```
+
+Add both bind mounts to `host/docker-compose.yml` under the `app-host` service `volumes`:
+
+```yaml
+volumes:
+  - /srv/apps:/app
+  - /srv/dev/home/.local/bin/agy:/usr/local/bin/agy:ro
+  - /home/<user>/host-gemini:/home/app/.gemini
+```
+
+- The `:ro` binary mount keeps `agy` on `PATH` for both `root` and `app` with zero extra image size and stays in sync with `dev-box`.
+- The `/home/app/.gemini` mount persists `antigravity-cli/` and `config/` across container restarts and rebuilds.
+
+### 2. Recreate `app-host`
+
+```bash
+cd ~/dev-host-setup/host
+docker compose up -d
+```
+
+### 3. Authenticate `agy` once as `app`
+
+```bash
+ssh -t <Host Server> 'docker exec -it -u app app-host agy'
+```
+
+Complete the interactive sign-in flow; credentials and config are saved under `/home/<user>/host-gemini` on `<Host Server>`.
+
+### 4. Verify
+
+```bash
+docker exec -u app app-host which agy
+docker exec -u app app-host agy --version
+ls -la /home/<user>/host-gemini
+```
+
+Confirm `/usr/local/bin/agy` resolves, prints a version, and `host-gemini/` contains `antigravity-cli/` and `config/`.
