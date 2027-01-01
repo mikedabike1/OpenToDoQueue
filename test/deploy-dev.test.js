@@ -6,11 +6,13 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   buildDeployCommands,
+  buildRemoteEnvUpdateScript,
   createDeployDefaultsEnv,
   createRuntimePackageJson,
   deployDev,
   resolveDeployConfig,
   stageDeployBundle,
+  upsertEnvVarInFile,
   verifyHttpHealth,
 } from '../scripts/deploy-dev.js';
 
@@ -518,5 +520,160 @@ describe('deployDev execution and health checks', () => {
         }),
       /Health check failed after 2 attempts/
     );
+  });
+});
+
+describe('GITHUB_TOKEN secret injection', () => {
+  it('reads DEV_DEPLOY_GITHUB_TOKEN, defaults to empty, and rejects newlines without echoing the secret', () => {
+    const emptyConfig = resolveDeployConfig([], { env: {}, existsSync: () => false });
+    assert.equal(emptyConfig.githubToken, '');
+
+    const config = resolveDeployConfig([], {
+      env: { DEV_DEPLOY_GITHUB_TOKEN: '  github_pat_example_123  ' },
+      existsSync: () => false,
+    });
+    assert.equal(config.githubToken, 'github_pat_example_123');
+
+    assert.throws(
+      () =>
+        resolveDeployConfig([], {
+          env: { DEV_DEPLOY_GITHUB_TOKEN: 'github_pat_secret\nEXTRA=1' },
+          existsSync: () => false,
+        }),
+      (err) => {
+        assert.ok(err instanceof Error);
+        assert.match(err.message, /Invalid githubToken/);
+        assert.doesNotMatch(err.message, /github_pat_secret/);
+        return true;
+      }
+    );
+  });
+
+  it('upserts GITHUB_TOKEN locally with 0600 permissions while preserving other entries', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-env-upsert-'));
+    const envPath = path.join(dir, '.env');
+    try {
+      upsertEnvVarInFile(envPath, 'GITHUB_TOKEN', 'github_pat_first');
+      assert.equal(fs.statSync(envPath).mode & 0o777, 0o600);
+      assert.equal(fs.readFileSync(envPath, 'utf8'), 'GITHUB_TOKEN=github_pat_first\n');
+
+      // Missing trailing newline and existing GITHUB_TOKEN line should be handled cleanly.
+      fs.writeFileSync(
+        envPath,
+        '# comment\nSOURCE_OF_TRUTH=github\nGITHUB_TOKEN=old_token\nCUSTOM_VAR=keep_me'
+      );
+      upsertEnvVarInFile(envPath, 'GITHUB_TOKEN', 'github_pat_second');
+      assert.equal(fs.statSync(envPath).mode & 0o777, 0o600);
+      assert.equal(
+        fs.readFileSync(envPath, 'utf8'),
+        '# comment\nSOURCE_OF_TRUTH=github\nCUSTOM_VAR=keep_me\nGITHUB_TOKEN=github_pat_second\n'
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('executes the remote POSIX sh upsert script reading the token from stdin', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-remote-env-'));
+    const envPath = path.join(dir, '.env');
+    try {
+      fs.writeFileSync(envPath, 'SOURCE_OF_TRUTH=github\nGITHUB_TOKEN=stale\nOTHER=1');
+      const script = buildRemoteEnvUpdateScript(envPath);
+      const res = spawnSync('sh', ['-c', script], {
+        input: 'github_pat_new_value\n',
+        encoding: 'utf8',
+      });
+      assert.equal(res.status, 0, res.stderr);
+      assert.equal(fs.statSync(envPath).mode & 0o777, 0o600);
+      assert.equal(
+        fs.readFileSync(envPath, 'utf8'),
+        'SOURCE_OF_TRUTH=github\nOTHER=1\nGITHUB_TOKEN=github_pat_new_value\n'
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('runs remote updateEnv between sync and restart without exposing the token in args or dry-run logs', async () => {
+    const repoDir = createFixtureRepo();
+    const secret = 'github_pat_super_secret_token_999';
+    /** @type {Array<{ cmd: string, args: string[], stdin?: string }>} */
+    const executed = [];
+    const logs = [];
+
+    try {
+      const dryConfig = resolveDeployConfig(['--skip-build', '--dry-run'], {
+        env: { DEV_DEPLOY_GITHUB_TOKEN: secret },
+        rootDir: repoDir,
+        existsSync: () => false,
+      });
+      await deployDev(dryConfig, {
+        runCommand: (spec) => executed.push(spec),
+        log: (msg) => logs.push(msg),
+      });
+      assert.equal(executed.length, 0);
+      assert.ok(logs.some((line) => line.includes('Update GITHUB_TOKEN')));
+      assert.ok(logs.every((line) => !line.includes(secret)));
+
+      const config = resolveDeployConfig(['--skip-build'], {
+        env: { DEV_DEPLOY_GITHUB_TOKEN: secret },
+        rootDir: repoDir,
+        existsSync: () => false,
+      });
+      await deployDev(config, {
+        runCommand: (spec) => executed.push(spec),
+        log: () => {},
+      });
+
+      assert.equal(executed.length, 5);
+      assert.equal(executed[0].cmd, 'rsync');
+      assert.equal(executed[1].cmd, 'ssh');
+      assert.equal(executed[1].stdin, `${secret}\n`);
+      assert.ok(executed[1].args.every((arg) => !arg.includes(secret)));
+      assert.equal(executed[2].args.at(-2), 'restart');
+      assert.equal(executed[3].args.at(-2), 'status');
+      assert.ok(executed[4].stdin?.includes('/api/health'));
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('updates local .env in --local-path mode and skips writing on --dry-run', async () => {
+    const repoDir = createFixtureRepo();
+    const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opentodoqueue-local-secret-'));
+    const secret = 'github_pat_local_mode_456';
+    try {
+      fs.writeFileSync(path.join(targetDir, '.env'), 'KEEP_ME=yes\n');
+
+      const dryConfig = resolveDeployConfig(
+        ['--skip-build', '--dry-run', '--local-path', targetDir, '--no-restart'],
+        { env: { DEV_DEPLOY_GITHUB_TOKEN: secret }, rootDir: repoDir, existsSync: () => false }
+      );
+      const dryLogs = [];
+      await deployDev(dryConfig, { runCommand: () => {}, log: (msg) => dryLogs.push(msg) });
+      assert.equal(fs.readFileSync(path.join(targetDir, '.env'), 'utf8'), 'KEEP_ME=yes\n');
+      assert.ok(dryLogs.every((line) => !line.includes(secret)));
+
+      const config = resolveDeployConfig(
+        ['--skip-build', '--local-path', targetDir, '--no-restart'],
+        { env: { DEV_DEPLOY_GITHUB_TOKEN: secret }, rootDir: repoDir, existsSync: () => false }
+      );
+      await deployDev(config, {
+        log: () => {},
+        runCommand: (spec, cwd) => {
+          const res = spawnSync(spec.cmd, spec.args, { cwd, stdio: 'pipe' });
+          assert.equal(res.status, 0, res.stderr?.toString());
+        },
+      });
+
+      assert.equal(fs.statSync(path.join(targetDir, '.env')).mode & 0o777, 0o600);
+      assert.equal(
+        fs.readFileSync(path.join(targetDir, '.env'), 'utf8'),
+        `KEEP_ME=yes\nGITHUB_TOKEN=${secret}\n`
+      );
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+      fs.rmSync(targetDir, { recursive: true, force: true });
+    }
   });
 });

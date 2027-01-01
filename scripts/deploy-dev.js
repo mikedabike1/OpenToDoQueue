@@ -81,6 +81,7 @@ process.exit(1);
  * @property {string} healthUrl
  * @property {string} sourceOfTruth
  * @property {string} githubRepo
+ * @property {string} githubToken
  * @property {boolean} dryRun
  * @property {boolean} skipBuild
  * @property {boolean} restart
@@ -167,6 +168,7 @@ export function resolveDeployConfig(argv = [], options = {}) {
       DEFAULT_DEPLOY_CONFIG.sourceOfTruth
     ).toLowerCase(),
     githubRepo: envOrDefault(env.DEV_DEPLOY_GITHUB_REPO, DEFAULT_DEPLOY_CONFIG.githubRepo),
+    githubToken: (env.DEV_DEPLOY_GITHUB_TOKEN ?? '').trim(),
     dryRun: false,
     skipBuild: false,
     restart: true,
@@ -288,6 +290,9 @@ export function resolveDeployConfig(argv = [], options = {}) {
   assertSafeValue(config.sourceOfTruth, SAFE_IDENTIFIER_RE, 'sourceOfTruth');
   if (config.githubRepo) {
     assertSafeValue(config.githubRepo, SAFE_GITHUB_REPO_RE, 'githubRepo');
+  }
+  if (config.githubToken && /[\r\n\0]/.test(config.githubToken)) {
+    throw new Error('Invalid githubToken: must not contain newlines or null bytes');
   }
 
   return config;
@@ -414,6 +419,57 @@ export function formatSshTarget(config) {
  */
 
 /**
+ * Atomically sets or replaces a single `KEY=VALUE` line in a dotenv file with 0600 permissions,
+ * preserving unrelated keys and comments.
+ *
+ * @param {string} envFilePath
+ * @param {string} key
+ * @param {string} value
+ */
+export function upsertEnvVarInFile(envFilePath, key, value) {
+  assertSafeValue(key, SAFE_IDENTIFIER_RE, 'env key');
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error(`Invalid value for ${key}: must not contain newlines or null bytes`);
+  }
+  const existing = fs.existsSync(envFilePath) ? fs.readFileSync(envFilePath, 'utf8') : '';
+  const lines = existing
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith(`${key}=`))
+    .filter((line, idx, arr) => !(idx === arr.length - 1 && line === ''));
+  lines.push(`${key}=${value}`);
+  const content = `${lines.join('\n')}\n`;
+
+  fs.mkdirSync(path.dirname(envFilePath), { recursive: true });
+  const tmpPath = `${envFilePath}.tmp.${process.pid}`;
+  fs.writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
+  fs.chmodSync(tmpPath, 0o600);
+  fs.renameSync(tmpPath, envFilePath);
+}
+
+/**
+ * Builds a POSIX sh script that reads a single secret value from stdin and atomically
+ * upserts `GITHUB_TOKEN=<value>` into `remoteEnvPath` with mode 0600.
+ *
+ * @param {string} remoteEnvPath
+ */
+export function buildRemoteEnvUpdateScript(remoteEnvPath) {
+  assertSafeValue(remoteEnvPath, SAFE_PATH_RE, 'remoteEnvPath');
+  return [
+    'set -eu',
+    `env_file=${shellQuote(remoteEnvPath)}`,
+    'tmp_file="${env_file}.tmp.$$"',
+    'IFS= read -r token || true',
+    'umask 077',
+    'touch "$env_file"',
+    'grep -v "^GITHUB_TOKEN=" "$env_file" > "$tmp_file" || true',
+    'if [ -s "$tmp_file" ] && [ -n "$(tail -c 1 "$tmp_file")" ]; then printf \'\\n\' >> "$tmp_file"; fi',
+    'printf \'GITHUB_TOKEN=%s\\n\' "$token" >> "$tmp_file"',
+    'chmod 600 "$tmp_file"',
+    'mv "$tmp_file" "$env_file"',
+  ].join('; ');
+}
+
+/**
  * Builds the exact rsync and ssh commands for a deploy run.
  *
  * @param {DeployConfig} config
@@ -468,6 +524,14 @@ export function buildDeployCommands(config, stageDir) {
     };
   }
 
+  /** @type {CommandSpec | null} */
+  let updateEnv = null;
+  if (config.githubToken && !config.localPath) {
+    const remoteEnvPath = `${config.remotePath.replace(/\/+$/, '')}/.env`;
+    const script = buildRemoteEnvUpdateScript(remoteEnvPath);
+    updateEnv = sshCommand(['sh', '-c', shellQuote(script)], `${config.githubToken}\n`);
+  }
+
   const restart = dockerExec([config.container, 'supervisorctl', 'restart', config.service]);
   const status = dockerExec([config.container, 'supervisorctl', 'status', config.service]);
   const logs = sshCommand([
@@ -482,7 +546,7 @@ export function buildDeployCommands(config, stageDir) {
     REMOTE_HEALTH_CHECK_SCRIPT
   );
 
-  return { sync, restart, status, logs, remoteHealthCheck };
+  return { sync, updateEnv, restart, status, logs, remoteHealthCheck };
 }
 
 /**
@@ -568,6 +632,9 @@ Options:
   --no-restart           Sync files only without restarting ${DEFAULT_DEPLOY_CONFIG.service}
   --no-health-check      Skip post-restart /api/health verification
   -h, --help             Show this help message
+
+Environment-only secrets:
+  DEV_DEPLOY_GITHUB_TOKEN  Optional token written as GITHUB_TOKEN in target .env (mode 0600, via stdin)
 `;
 }
 
@@ -611,6 +678,31 @@ export async function deployDev(config, deps = {}) {
         },
       },
     ];
+
+    if (config.githubToken) {
+      if (config.localPath) {
+        const localEnvPath = path.join(config.localPath, '.env');
+        steps.push({
+          dryRunLabel: `Update GITHUB_TOKEN in ${localEnvPath} (secret redacted)`,
+          dumpLogsOnFailure: false,
+          run: () => {
+            log(`Updating GITHUB_TOKEN in ${localEnvPath}...`);
+            upsertEnvVarInFile(localEnvPath, 'GITHUB_TOKEN', config.githubToken);
+          },
+        });
+      } else if (commands.updateEnv) {
+        const remoteEnvPath = `${config.remotePath.replace(/\/+$/, '')}/.env`;
+        const updateEnvCommand = commands.updateEnv;
+        steps.push({
+          dryRunLabel: `Update GITHUB_TOKEN in ${remoteEnvPath} (via stdin, secret redacted)`,
+          dumpLogsOnFailure: false,
+          run: () => {
+            log(`Updating GITHUB_TOKEN in ${remoteEnvPath}...`);
+            runCommand(updateEnvCommand, config.rootDir);
+          },
+        });
+      }
+    }
 
     if (config.restart) {
       steps.push(
