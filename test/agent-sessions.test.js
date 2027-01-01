@@ -19,7 +19,7 @@ import {
   isAgentStage,
   sanitizeSessionName,
 } from '../src/agent/prompts.js';
-import { AgentSessionManager } from '../src/agent/session-manager.js';
+import { AgentSessionManager, resolveAgentHome } from '../src/agent/session-manager.js';
 import { resolveAgentProvider } from '../src/config.js';
 import { migrate } from '../src/db.js';
 import { createAppServer } from '../src/server.js';
@@ -776,6 +776,41 @@ describe('AgentSessionManager in-process coordinator', () => {
     } finally {
       mgr.shutdown();
     }
+  });
+
+  it('resolves real OS home directory when a non-root process inherits HOME=/root', () => {
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '/root' },
+        () => 1000,
+        () => ({ homedir: '/home/app' })
+      ),
+      '/home/app'
+    );
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '' },
+        () => 1000,
+        () => ({ homedir: '/home/app' })
+      ),
+      '/home/app'
+    );
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '/root' },
+        () => 0,
+        () => ({ homedir: '/root' })
+      ),
+      '/root'
+    );
+    assert.equal(
+      resolveAgentHome(
+        { HOME: '/home/custom' },
+        () => 1000,
+        () => ({ homedir: '/home/app' })
+      ),
+      '/home/custom'
+    );
   });
 
   it('closes only its own SSE streams on shutdown without affecting other instances', () => {
