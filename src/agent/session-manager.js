@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { AGENT_CONFIG } from '../config.js';
+import { AGENT_CONFIG, resolveAgentProvider } from '../config.js';
 import { nowIso } from '../db.js';
 import { detectIdleSignal, detectImmediateSignal, isMissingResumedSession } from './detector.js';
 import {
@@ -121,6 +121,7 @@ export class AgentSessionManager {
    *   sessionDb?: any,
    *   sessionDbPath?: string | null,
    *   resolveParentContext?: (task: any) => Promise<Record<string, any>>,
+   *   provider?: string,
    *   bin?: string,
    *   workdir?: string,
    *   extraArgs?: string[],
@@ -133,6 +134,7 @@ export class AgentSessionManager {
     sessionDb = null,
     sessionDbPath = null,
     resolveParentContext = async () => ({}),
+    provider = undefined,
     bin = AGENT_CONFIG.bin,
     workdir = AGENT_CONFIG.workdir,
     extraArgs = AGENT_CONFIG.extraArgs,
@@ -152,6 +154,11 @@ export class AgentSessionManager {
 
     this.resolveParentContext = resolveParentContext;
     this.bin = bin;
+    this.provider = provider
+      ? resolveAgentProvider(provider, bin)
+      : bin === AGENT_CONFIG.bin
+        ? AGENT_CONFIG.provider
+        : resolveAgentProvider(undefined, bin);
     this.workdir = workdir;
     this.extraArgs = extraArgs;
     this.idleMs = idleMs;
@@ -394,6 +401,7 @@ export class AgentSessionManager {
 
     const prompt = buildStagePrompt(task, stage, { resume: canResume, parentContext });
     const launchSpec = buildAgentLaunchSpec({
+      provider: this.provider,
       stage,
       sessionName,
       resume: canResume,

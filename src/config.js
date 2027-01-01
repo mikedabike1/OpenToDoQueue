@@ -92,10 +92,36 @@ export const STATUS_LABELS = {
   done: 'Done',
 };
 
-const agentWorkdir = process.env.AGENT_WORKDIR ?? process.env.CLAUDE_WORKDIR;
+/**
+ * Resolves the active agent CLI provider ('gemini' or 'claude').
+ * Defaults to 'gemini', unless an explicit provider is set or the binary name references claude.
+ *
+ * @param {string | undefined} rawProvider
+ * @param {string | undefined} rawBin
+ * @returns {'gemini' | 'claude'}
+ */
+export function resolveAgentProvider(rawProvider, rawBin) {
+  const normalized = (rawProvider ?? '').trim().toLowerCase();
+  if (normalized === 'claude' || normalized === 'gemini') {
+    return normalized;
+  }
+  const binName = rawBin ? path.basename(rawBin).toLowerCase() : '';
+  if (binName.includes('claude')) {
+    return 'claude';
+  }
+  return 'gemini';
+}
+
+const rawAgentBin = process.env.AGENT_BIN ?? process.env.GEMINI_BIN ?? process.env.CLAUDE_BIN;
+const agentProvider = resolveAgentProvider(process.env.AGENT_PROVIDER, rawAgentBin);
+const agentWorkdir =
+  process.env.AGENT_WORKDIR ?? process.env.GEMINI_WORKDIR ?? process.env.CLAUDE_WORKDIR;
 
 export const AGENT_CONFIG = {
-  bin: process.env.AGENT_BIN ?? process.env.CLAUDE_BIN ?? 'claude',
+  provider: agentProvider,
+  bin: rawAgentBin ?? (agentProvider === 'claude' ? 'claude' : 'gemini'),
   workdir: agentWorkdir ? path.resolve(agentWorkdir) : ROOT_DIR,
-  extraArgs: (process.env.AGENT_ARGS ?? process.env.CLAUDE_ARGS ?? '').split(/\s+/).filter(Boolean),
+  extraArgs: (process.env.AGENT_ARGS ?? process.env.GEMINI_ARGS ?? process.env.CLAUDE_ARGS ?? '')
+    .split(/\s+/)
+    .filter(Boolean),
 };

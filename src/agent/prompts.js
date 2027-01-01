@@ -68,30 +68,57 @@ export function buildStagePrompt(task, stage, { resume = false, parentContext = 
 }
 
 /**
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: string }} options
  */
-export function buildAgentCliArgs({ stage, sessionName, resume = false, prompt, extraArgs = [] }) {
+export function buildAgentCliArgs({
+  stage,
+  sessionName,
+  resume = false,
+  prompt,
+  extraArgs = [],
+  provider = 'gemini',
+}) {
+  if (provider === 'claude') {
+    const modeArgs =
+      stage === 'in_planning'
+        ? ['--permission-mode', 'plan']
+        : resume
+          ? ['--permission-mode', 'default']
+          : [];
+
+    const sessionArgs = resume ? ['--resume', sessionName] : ['--name', sessionName];
+    return [...sessionArgs, ...modeArgs, ...extraArgs, prompt];
+  }
+
+  // Gemini CLI (@google/gemini-cli) interactive mode with pre-cached OAuth credentials (~/.gemini).
   const modeArgs =
     stage === 'in_planning'
-      ? ['--permission-mode', 'plan']
+      ? ['--approval-mode', 'plan']
       : resume
-        ? ['--permission-mode', 'default']
+        ? ['--approval-mode', 'default']
         : [];
-
-  const sessionArgs = resume ? ['--resume', sessionName] : ['--name', sessionName];
-  return [...sessionArgs, ...modeArgs, ...extraArgs, prompt];
+  const sessionArgs = resume ? ['--resume', 'latest'] : [];
+  return [...sessionArgs, ...modeArgs, ...extraArgs, '-i', prompt];
 }
 
 /**
  * Cohesive internal CLI launch specification (args + env vars).
- * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[] }} options
+ * @param {{ stage: string, sessionName: string, resume?: boolean, prompt: string, extraArgs?: string[], provider?: string }} options
  */
 export function buildAgentLaunchSpec(options) {
+  const provider = options.provider ?? 'gemini';
+  const env =
+    provider === 'claude'
+      ? {
+          CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
+          FORCE_COLOR: '1',
+        }
+      : {
+          FORCE_COLOR: '1',
+        };
+
   return {
-    args: buildAgentCliArgs(options),
-    env: {
-      CLAUDE_CODE_FORCE_SESSION_PERSISTENCE: '1',
-      FORCE_COLOR: '1',
-    },
+    args: buildAgentCliArgs({ ...options, provider }),
+    env,
   };
 }
