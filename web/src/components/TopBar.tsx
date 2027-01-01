@@ -39,7 +39,7 @@ export function TopBar({
         </div>
         <div>
           <div className="brand-title-row">
-            <h1 className="brand-title">Project Harness</h1>
+            <h1 className="brand-title">Open Todo Queue</h1>
             {source && (
               <span className={`source-badge ${source.type ?? 'local'}`}>
                 {source.label ?? source.type}

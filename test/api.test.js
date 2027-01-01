@@ -7,7 +7,7 @@ import { openDatabase } from '../src/db.js';
 import { seedDatabase } from '../src/utilities/seed.js';
 import { createAppServer } from '../src/server.js';
 
-describe('Project Harness REST API', () => {
+describe('Open Todo Queue REST API', () => {
   let server;
   let baseUrl;
   let staticDir;
@@ -16,7 +16,7 @@ describe('Project Harness REST API', () => {
     staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ph-static-'));
     fs.writeFileSync(
       path.join(staticDir, 'index.html'),
-      '<!doctype html><title>Project Harness</title>'
+      '<!doctype html><title>Open Todo Queue</title>'
     );
     const app = createAppServer({ dbPath: ':memory:', staticDir });
     server = app.server;
@@ -64,7 +64,7 @@ describe('Project Harness REST API', () => {
     const page = await fetch(`${baseUrl}/`);
     assert.equal(page.status, 200);
     const html = await page.text();
-    assert.match(html, /Project Harness/);
+    assert.match(html, /Open Todo Queue/);
   });
 
   it('creates, reads, updates, and filters Features -> PBIs -> Tasks with team/iteration/assignee', async () => {

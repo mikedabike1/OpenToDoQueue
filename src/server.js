@@ -119,7 +119,7 @@ if (isMain) {
   const { server, adapter } = createAppServer({ source: SOURCE_OF_TRUTH, dbPath: DB_PATH });
   server.listen(PORT, HOST, () => {
     const meta = adapter.getMetadata();
-    console.log(`Project Harness listening on http://${HOST}:${PORT}`);
+    console.log(`Open Todo Queue listening on http://${HOST}:${PORT}`);
     console.log(`Source of truth: ${meta.label} (${meta.type})`);
     if (meta.database) console.log(`SQLite database: ${meta.database}`);
     if (meta.baseUrl) console.log(`Remote endpoint: ${meta.baseUrl}`);
